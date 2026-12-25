@@ -14,7 +14,8 @@ from app.policy.models import (
 _SPECIFICITY: dict[EntityCategory, int] = {
     EntityCategory.PRIVATE_KEY: 100,
     EntityCategory.JWT: 95,
-    EntityCategory.API_CREDENTIAL: 90,
+    EntityCategory.API_CREDENTIAL: 92,
+    EntityCategory.PASSWORD_ASSIGNMENT: 90,
     EntityCategory.PAYMENT_CARD: 85,
     EntityCategory.AADHAAR_LIKE: 82,
     EntityCategory.PAN: 80,
@@ -22,7 +23,12 @@ _SPECIFICITY: dict[EntityCategory, int] = {
     EntityCategory.EMAIL: 74,
     EntityCategory.UPI_ID: 72,
     EntityCategory.INDIAN_MOBILE: 70,
+    EntityCategory.CUSTOM_PATTERN: 68,
     EntityCategory.RESTRICTED_TERM: 65,
+    EntityCategory.MEDICAL_PHI_CONTEXT: 62,
+    EntityCategory.DATE_OF_BIRTH: 60,
+    EntityCategory.PHYSICAL_ADDRESS_CONTEXT: 55,
+    EntityCategory.PERSON_NAME_CONTEXT: 50,
     EntityCategory.HIGH_ENTROPY_CANDIDATE: 30,
 }
 
@@ -92,7 +98,6 @@ class PolicyEngine:
         return PolicyEvaluationResult(overall, resolved, blocked, masked, allowed)
 
     def _evaluate_single(self, d: Detection, snapshot: PolicyRuleSnapshot) -> _Evaluated:
-        # Forced policy-replay override takes precedence over BOTH category rules and restricted-term overrides
         if snapshot.forced_override_action is not None:
             return _Evaluated(
                 detection=d,
@@ -102,15 +107,19 @@ class PolicyEngine:
             )
         rule = snapshot.policy_for(d.category)
         if rule is None:
+            # Fail-safe default for unconfigured categories: MASK
             return _Evaluated(d, PolicyAction.MASK, 50, "DEFAULT_FALLBACK_NO_RULE")
         if not rule.enabled:
             return _Evaluated(d, PolicyAction.ALLOW, rule.priority, f"RULE_DISABLED_{d.category.value}")
-        if d.category is EntityCategory.RESTRICTED_TERM and d.term_action_override is not None:
+        if (
+            d.category in (EntityCategory.RESTRICTED_TERM, EntityCategory.CUSTOM_PATTERN)
+            and d.term_action_override is not None
+        ):
             return _Evaluated(
                 d,
                 d.term_action_override,
                 rule.priority,
-                f"RESTRICTED_TERM_POLICY_{d.term_action_override.value}",
+                f"{d.category.value}_POLICY_{d.term_action_override.value}",
             )
         return _Evaluated(
             d,
@@ -134,7 +143,6 @@ class PolicyEngine:
                 e.detection.category.value,
             ),
         )
-        # Keep deterministic tie-break on reverse alphabetical matching Java only where exact ties exist
         reason = (
             winner.reason
             if len(cluster) == 1

@@ -94,7 +94,10 @@ class EgressGuard:
                 if ph:
                     scan_text = scan_text.replace(ph, " ")
             residual = self._detection_engine.detect(
-                scan_text, DetectionConfig.full_engine(), policy_snapshot.restricted_terms
+                scan_text,
+                DetectionConfig.full_engine(),
+                policy_snapshot.restricted_terms,
+                policy_snapshot.custom_patterns,
             )
             ev = self._policy_engine.evaluate(residual.detections, policy_snapshot)
             residual_count = ev.blocked_count + ev.masked_count
@@ -144,6 +147,7 @@ class ResponseGuard:
                 raw_provider_response,
                 DetectionConfig.full_engine(),
                 policy_snapshot.restricted_terms,
+                policy_snapshot.custom_patterns,
             )
             filtered = [
                 d

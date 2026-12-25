@@ -2,7 +2,14 @@ from __future__ import annotations
 
 import time
 
-from app.detection.models import Detection, DetectionConfig, DetectionResult, RestrictedTermRule
+from app.detection.contextual import detect_contextual_entities, detect_custom_patterns
+from app.detection.models import (
+    CustomPatternRule,
+    Detection,
+    DetectionConfig,
+    DetectionResult,
+    RestrictedTermRule,
+)
 from app.detection.patterns import detect_all_structured, detect_restricted_terms
 from app.normalization.normalizer import (
     DEFAULT_BASE64_MAX_DECODED_BYTES,
@@ -13,7 +20,7 @@ from app.normalization.normalizer import (
 
 
 class DetectionEngine:
-    """Orchestrates bounded normalisation and deterministic Python detectors."""
+    """Modular detection orchestrator: structured + contextual + restricted terms + custom patterns."""
 
     def __init__(self, normalizer: TextNormalizer | None = None) -> None:
         self._normalizer = normalizer or TextNormalizer()
@@ -23,6 +30,7 @@ class DetectionEngine:
         text: str | None,
         config: DetectionConfig,
         restricted_terms: list[RestrictedTermRule],
+        custom_patterns: list[CustomPatternRule] | None = None,
     ) -> DetectionResult:
         start_ns = time.perf_counter_ns()
         safe_input = "" if text is None else text
@@ -33,14 +41,22 @@ class DetectionEngine:
         normalized = self._normalizer.normalize(safe_input, norm_cfg)
         raw: list[Detection] = []
 
-        # 1. Primary view: structured recognisers + entropy heuristic + restricted terms
+        # 1. Primary view: structured recognisers + entropy heuristic + restricted terms + contextual + custom
         detect_all_structured(
             safe_input, normalized.primary_view, config, "PRIMARY", None, None, None, raw
         )
+        if config.enable_contextual:
+            detect_contextual_entities(safe_input, normalized.primary_view, raw)
         if config.enable_restricted_terms:
             detect_restricted_terms(
                 safe_input, normalized.primary_view, restricted_terms, "PRIMARY", None, None, None, raw
             )
+        if config.enable_custom_patterns and custom_patterns:
+            applicable = [
+                p for p in custom_patterns
+                if p.jurisdiction in ("GLOBAL", "ALL", config.jurisdiction)
+            ]
+            detect_custom_patterns(safe_input, normalized.primary_view, applicable, raw)
 
         # 2. Leetspeak view (restricted terms ONLY)
         if config.enable_normalization and config.enable_restricted_terms:
@@ -93,6 +109,9 @@ class DetectionEngine:
                         "BASE64_WHOLE_TOKEN,LEETSPEAK",
                         raw,
                     )
+
+        if config.enabled_categories is not None:
+            raw = [d for d in raw if d.category in config.enabled_categories]
 
         deduped = _deduplicate_exact(raw)
         return DetectionResult(deduped, time.perf_counter_ns() - start_ns, b64_count)

@@ -1,0 +1,62 @@
+[
+  {
+    "id": "E-01",
+    "text": "Send the updated invoice to finance.ops@acme-example.org before Friday.",
+    "expected_categories": ["EMAIL"]
+  },
+  {
+    "id": "E-02",
+    "text": "Applicant Aadhaar 4912 3456 7893 and PAN ABCPK4321M attached.",
+    "expected_categories": ["AADHAAR_LIKE", "PAN"]
+  },
+  {
+    "id": "E-03",
+    "text": "Call +91 98111-22334 for courier delivery at Flat 12B, Nehru Nagar, Pune 411001.",
+    "expected_categories": ["INDIAN_MOBILE", "PHYSICAL_ADDRESS_CONTEXT"]
+  },
+  {
+    "id": "E-04",
+    "text": "Patient: Meera Nair, DOB: 14/08/1990, Blood Group: O+.",
+    "expected_categories": ["PERSON_NAME_CONTEXT", "DATE_OF_BIRTH", "MEDICAL_PHI_CONTEXT"]
+  },
+  {
+    "id": "E-05",
+    "text": "Set db_password=SuperFakeValue#99 only inside local container.",
+    "expected_categories": ["PASSWORD_ASSIGNMENT"]
+  },
+  {
+    "id": "E-06",
+    "text": "Rotate leaked token ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123 immediately.",
+    "expected_categories": ["API_CREDENTIAL"]
+  },
+  {
+    "id": "E-07",
+    "text": "Remit refund via handle merchant.demo@okaxis with branch IFSC HDFC0000123.",
+    "expected_categories": ["UPI_ID", "IFSC"]
+  },
+  {
+    "id": "E-08",
+    "text": "Compare quarterly latency distributions for database indexing strategies.",
+    "expected_categories": []
+  },
+  {
+    "id": "E-09",
+    "text": "Batch code 123456789012 failed checksum and internal tag ABXZK1234F is unused.",
+    "expected_categories": []
+  },
+  {
+    "id": "E-10",
+    "text": "Discuss sprint retrospective action items and release notes for Tuesday.",
+    "expected_categories": []
+  },
+  {
+    "id": "E-11",
+    "text": "See architecture diagram at https://example.org/docs/gateway/overview.",
+    "expected_categories": []
+  },
+  {
+    "id": "E-12",
+    "text": "Dr. Vikram Rao approved the synthetic evaluation checklist.",
+    "expected_categories": ["PERSON_NAME_CONTEXT"]
+  }
+]

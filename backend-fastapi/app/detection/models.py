@@ -11,6 +11,10 @@ class DetectionConfig:
     enable_validation: bool = True
     enable_entropy: bool = True
     enable_restricted_terms: bool = True
+    enable_contextual: bool = True
+    enable_custom_patterns: bool = True
+    jurisdiction: str = "IN"
+    enabled_categories: frozenset[EntityCategory] | None = None
     entropy_min_length: int = 20
     entropy_min_bits: float = 4.2
 
@@ -25,6 +29,8 @@ class DetectionConfig:
             enable_validation=False,
             enable_entropy=False,
             enable_restricted_terms=True,
+            enable_contextual=False,
+            enable_custom_patterns=False,
         )
 
     @classmethod
@@ -34,6 +40,8 @@ class DetectionConfig:
             enable_validation=True,
             enable_entropy=True,
             enable_restricted_terms=True,
+            enable_contextual=True,
+            enable_custom_patterns=True,
         )
 
     @classmethod
@@ -43,6 +51,8 @@ class DetectionConfig:
             enable_validation=False,
             enable_entropy=True,
             enable_restricted_terms=True,
+            enable_contextual=True,
+            enable_custom_patterns=True,
         )
 
 
@@ -53,6 +63,17 @@ class RestrictedTermRule:
     match_mode: TermMatchMode
     action: PolicyAction
     enabled: bool
+    description: str
+
+
+@dataclass(frozen=True)
+class CustomPatternRule:
+    id: int
+    name: str
+    pattern: str
+    action: PolicyAction
+    enabled: bool
+    jurisdiction: str
     description: str
 
 

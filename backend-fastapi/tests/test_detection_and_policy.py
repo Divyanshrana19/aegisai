@@ -54,9 +54,14 @@ def test_all_detectors_and_hard_negatives():
         f"ID {aadhaar}, PAN ABCPK4321M, CARD {card}, MOB +91 98765-43210, "
         f"MAIL ttl.expiry.canary@example.in., IFSC SBIN0001234, UPI user.test@oksbi, "
         f"KEY aegis_key_unitTest1234567890AB, JWT {jwt}, TERM PROJECT_GARUDA_SECRET, "
-        f"ENT zQ9!xK2#mN7$pR4%vW8&yB3aC6\n{pem}"
+        f"ENT zQ9!xK2#mN7$pR4%vW8&yB3aC6, password=SyntheticPass99, "
+        f"Patient: Aarav Sharma, DOB: 1992-04-15, Flat 402, MG Road, Bengaluru 560001, "
+        f"Diagnosis: Seasonal Allergy, TOKEN CUST-98765\n{pem}"
     )
-    res = engine.detect(text, DetectionConfig.full_engine(), terms)
+    from app.detection.models import CustomPatternRule
+
+    custom = [CustomPatternRule(1, "CUST_ID", r"CUST-\d{5}", PolicyAction.MASK, True, "GLOBAL", "Custom")]
+    res = engine.detect(text, DetectionConfig.full_engine(), terms, custom)
     cats = {d.category for d in res.detections}
     assert cats == set(EntityCategory)
     # Redaction invariant: repr/str must NOT expose matched plaintext

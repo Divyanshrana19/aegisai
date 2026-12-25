@@ -16,6 +16,8 @@ from app.api.schemas import (
     CanaryExecutionResultDto,
     CanaryHistoryDto,
     CanaryRunRequest,
+    CustomPatternCreateRequest,
+    CustomPatternDto,
     PolicyReplayResponseDto,
     PolicyRuleCreateRequest,
     PolicyRuleDto,
@@ -167,6 +169,64 @@ def delete_restricted_term(
     row = db.get(RestrictedTerm, term_id)
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restricted term not found.")
+    db.delete(row)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---- Custom Regex Patterns (ReDoS-guarded) ----
+@router.get("/custom-patterns", response_model=list[CustomPatternDto])
+def list_custom_patterns(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db_dep),
+) -> list[CustomPatternDto]:
+    rows = db.scalars(select(CustomPattern).order_by(CustomPattern.id)).all()
+    return [CustomPatternDto.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/custom-patterns",
+    response_model=CustomPatternDto,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+def create_custom_pattern(
+    payload: CustomPatternCreateRequest,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db_dep),
+) -> CustomPatternDto:
+    validate_safe_custom_regex(payload.pattern)
+    row = CustomPattern(
+        name=payload.name.strip().upper(),
+        pattern=payload.pattern.strip(),
+        action=payload.action.value,
+        jurisdiction=payload.jurisdiction.strip().upper() or "GLOBAL",
+        enabled=payload.enabled,
+        description=payload.description.strip(),
+    )
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Custom pattern name already exists.") from exc
+    db.refresh(row)
+    return CustomPatternDto.model_validate(row)
+
+
+@router.delete(
+    "/custom-patterns/{pattern_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+def delete_custom_pattern(
+    pattern_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db_dep),
+) -> Response:
+    row = db.get(CustomPattern, pattern_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Custom pattern not found.")
     db.delete(row)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.core.enums import EntityCategory, PolicyAction
 from app.db.seed import DEFAULT_POLICIES
-from app.detection.models import RestrictedTermRule
+from app.detection.models import CustomPatternRule, RestrictedTermRule
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,7 @@ class CategoryPolicy:
 class PolicyRuleSnapshot:
     policies: dict[EntityCategory, CategoryPolicy]
     restricted_terms: list[RestrictedTermRule]
+    custom_patterns: list[CustomPatternRule] = field(default_factory=list)
     forced_override_action: PolicyAction | None = None
 
     def policy_for(self, category: EntityCategory) -> CategoryPolicy | None:
@@ -29,12 +30,15 @@ class PolicyRuleSnapshot:
         return PolicyRuleSnapshot(
             policies=self.policies,
             restricted_terms=self.restricted_terms,
+            custom_patterns=self.custom_patterns,
             forced_override_action=action,
         )
 
     @classmethod
     def default_academic_baseline(
-        cls, restricted_terms: list[RestrictedTermRule]
+        cls,
+        restricted_terms: list[RestrictedTermRule],
+        custom_patterns: list[CustomPatternRule] | None = None,
     ) -> PolicyRuleSnapshot:
         policies = {
             EntityCategory(cat): CategoryPolicy(
@@ -46,7 +50,11 @@ class PolicyRuleSnapshot:
             )
             for cat, act, prio, en, desc in DEFAULT_POLICIES
         }
-        return cls(policies=policies, restricted_terms=list(restricted_terms))
+        return cls(
+            policies=policies,
+            restricted_terms=list(restricted_terms),
+            custom_patterns=list(custom_patterns or []),
+        )
 
 
 @dataclass(frozen=True)

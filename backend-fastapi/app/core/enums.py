@@ -27,6 +27,7 @@ class PolicyAction(StrEnum):
 
 
 class EntityCategory(StrEnum):
+    # Structured identifiers & secrets
     AADHAAR_LIKE = "AADHAAR_LIKE"
     PAN = "PAN"
     PAYMENT_CARD = "PAYMENT_CARD"
@@ -37,8 +38,15 @@ class EntityCategory(StrEnum):
     API_CREDENTIAL = "API_CREDENTIAL"
     JWT = "JWT"
     PRIVATE_KEY = "PRIVATE_KEY"
+    PASSWORD_ASSIGNMENT = "PASSWORD_ASSIGNMENT"  # noqa: S105
     HIGH_ENTROPY_CANDIDATE = "HIGH_ENTROPY_CANDIDATE"
     RESTRICTED_TERM = "RESTRICTED_TERM"
+    CUSTOM_PATTERN = "CUSTOM_PATTERN"
+    # Contextual / heuristic personal categories (explicitly qualified; NOT ML NER)
+    PERSON_NAME_CONTEXT = "PERSON_NAME_CONTEXT"
+    PHYSICAL_ADDRESS_CONTEXT = "PHYSICAL_ADDRESS_CONTEXT"
+    DATE_OF_BIRTH = "DATE_OF_BIRTH"
+    MEDICAL_PHI_CONTEXT = "MEDICAL_PHI_CONTEXT"
 
 
 class TermMatchMode(StrEnum):

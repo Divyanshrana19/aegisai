@@ -114,7 +114,20 @@ export const api = {
     request<GatewayResult>('/api/chat', {
       method: 'POST',
       body: JSON.stringify({ prompt }),
+  listCustomPatterns: () => request<CustomPatternDto[]>('/api/admin/custom-patterns'),
+  createCustomPattern: (payload: {
+    name: string;
+    pattern: string;
+    action: PolicyAction;
+    jurisdiction: string;
+    description: string;
+  }) =>
+    request<CustomPatternDto>('/api/admin/custom-patterns', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
+  deleteCustomPattern: (id: number) =>
+    request<void>(`/api/admin/custom-patterns/${id}`, { method: 'DELETE' }),
   listCanaryScenarios: () => request<ScenarioCatalogItem[]>('/api/admin/canary/scenarios'),
   runCanary: (scenarioId: string) =>
     request<CanaryExecutionResult[]>('/api/admin/canary/run', {

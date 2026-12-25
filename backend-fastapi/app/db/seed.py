@@ -16,8 +16,14 @@ DEFAULT_POLICIES: list[tuple[str, str, int, bool, str]] = [
     ("API_CREDENTIAL", "BLOCK", 100, True, "Known API key, secret token, or bearer credential format"),
     ("JWT", "BLOCK", 100, True, "Structured three-segment JSON Web Token"),
     ("PRIVATE_KEY", "BLOCK", 100, True, "PEM private key header/footer block"),
+    ("PASSWORD_ASSIGNMENT", "BLOCK", 99, True, "Explicit password/secret assignment pattern (key=value)"),
     ("HIGH_ENTROPY_CANDIDATE", "MASK", 60, True, "Configurable Shannon entropy heuristic baseline (>4.2 bits/char, len >= 20)"),
     ("RESTRICTED_TERM", "BLOCK", 98, True, "Admin-configured restricted keyword, phrase, or suspicious pattern"),
+    ("CUSTOM_PATTERN", "BLOCK", 97, True, "Admin-configured safe custom regular expression pattern"),
+    ("PERSON_NAME_CONTEXT", "MASK", 65, True, "Context-gated titled or labeled person name heuristic (not ML NER)"),
+    ("PHYSICAL_ADDRESS_CONTEXT", "MASK", 65, True, "Context-gated physical address and labeled Indian PIN code pattern"),
+    ("DATE_OF_BIRTH", "MASK", 72, True, "Context-gated date of birth marker (DOB / Date of Birth / born on)"),
+    ("MEDICAL_PHI_CONTEXT", "MASK", 82, True, "Context-gated medical/PHI disclosure marker (MRN, diagnosis, blood group)"),
 ]
 
 DEFAULT_RESTRICTED_TERMS: list[tuple[str, str, str, bool, str]] = [

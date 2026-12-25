@@ -148,6 +148,27 @@ class RestrictedTermDto(CamelModel):
     updated_at: datetime
 
 
+class CustomPatternCreateRequest(CamelModel):
+    name: str = Field(min_length=2, max_length=64, pattern=r"^[A-Z0-9_]+$")
+    pattern: str = Field(min_length=2, max_length=160)
+    action: PolicyAction = PolicyAction.BLOCK
+    jurisdiction: str = Field(default="GLOBAL", max_length=16)
+    enabled: bool = True
+    description: str = Field(min_length=1, max_length=512)
+
+
+class CustomPatternDto(CamelModel):
+    id: int
+    name: str
+    pattern: str
+    action: str
+    jurisdiction: str
+    enabled: bool
+    description: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class AuditEventDto(CamelModel):
     id: int
     request_id: str
