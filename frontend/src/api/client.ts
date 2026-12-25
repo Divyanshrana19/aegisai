@@ -3,11 +3,16 @@ import type {
   BenchmarkRunSummary,
   CanaryExecutionResult,
   CsrfInfo,
+  CustomPatternDto,
+  DocumentVisibility,
   GatewayResult,
   OverviewSummary,
   PolicyAction,
   PolicyReplayResponse,
   PolicyRuleDto,
+  ProviderStatus,
+  RagDocumentDto,
+  RagSearchResultDto,
   RestrictedTermDto,
   ScenarioCatalogItem,
   TermMatchMode,
@@ -70,7 +75,6 @@ async function request<T>(
   });
 
   if (res.status === 403 && method !== 'GET' && retryCsrf) {
-    // Refresh token once in case session rotated or cookie cleared
     await fetchCsrf(true);
     return request<T>(path, options, false);
   }
@@ -109,11 +113,21 @@ export const api = {
     await request<void>('/api/auth/logout', { method: 'POST' });
     cachedCsrf = null;
   },
+  listProviders: () => request<ProviderStatus[]>('/api/providers'),
   overviewSummary: () => request<OverviewSummary>('/api/overview/summary'),
-  sendPrompt: (prompt: string) =>
+  sendPrompt: (
+    prompt: string,
+    opts?: { provider?: string; useRag?: boolean; enableGovernedTools?: boolean }
+  ) =>
     request<GatewayResult>('/api/chat', {
       method: 'POST',
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({
+        prompt,
+        ...(opts?.provider ? { provider: opts.provider } : {}),
+        ...(opts?.useRag ? { useRag: opts.useRag } : {}),
+        ...(opts?.enableGovernedTools ? { enableGovernedTools: opts.enableGovernedTools } : {}),
+      }),
+    }),
   listRagDocuments: () => request<RagDocumentDto[]>('/api/rag/documents'),
   uploadRagDocument: (payload: {
     title: string;

@@ -1,15 +1,38 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import Field
 
 from app.auth.schemas import CamelModel
-from app.core.enums import EntityCategory, PolicyAction, TermMatchMode
+from app.core.enums import (
+    DocumentVisibility,
+    EntityCategory,
+    FixtureMode,
+    PolicyAction,
+    TermMatchMode,
+)
 
 
 class ChatRequest(CamelModel):
     prompt: str = Field(min_length=1, max_length=8000)
+    provider: str | None = Field(default=None, max_length=24)
+    model: str | None = Field(default=None, max_length=80)
+    use_rag: bool = False
+    rag_top_k: int = Field(default=3, ge=1, le=10)
+    enable_governed_tools: bool = False
+    fixture_mode: FixtureMode = FixtureMode.NORMAL
+
+
+class StageTimingsDto(CamelModel):
+    detection_ms: float
+    policy_ms: float
+    tokenization_ms: float
+    egress_ms: float
+    provider_ms: float
+    response_guard_ms: float
+    total_ms: float
 
 
 class DecisionSummaryDto(CamelModel):
@@ -45,6 +68,11 @@ class GatewayResultDto(CamelModel):
     verdict: str
     provider_mode: str
     provider_invoked: bool
+    is_mock: bool
+    model: str
+    error_code: str | None
+    prompt_tokens: int
+    completion_tokens: int
     sanitized_prompt: str
     serialized_outbound_payload: str
     egress_passed: bool
@@ -62,7 +90,19 @@ class GatewayResultDto(CamelModel):
     prompt_hmac_digest: str
     outbound_decisions: list[DecisionSummaryDto]
     restoration_events: list[RestorationEventDto]
+    rag_sources: list[dict[str, object]]
+    tool_decisions: list[dict[str, object]]
+    stage_timings: StageTimingsDto
     privacy_receipt: PrivacyReceiptDto
+
+
+class ProviderStatusDto(CamelModel):
+    id: str
+    configured: bool
+    is_mock: bool
+    default_model: str
+    invocation_count: int
+    is_default: bool
 
 
 class CategoryBreakdownDto(CamelModel):

@@ -15,13 +15,24 @@ from app.api.schemas import (
     GatewayResultDto,
     OverviewSummaryDto,
     PrivacyReceiptDto,
+    ProviderStatusDto,
     RecentActivityItemDto,
 )
 from app.auth.deps import get_current_user, get_db_dep, get_settings_dep, require_csrf
 from app.core.config import Settings
+from app.core.enums import FixtureMode
 from app.db.models import AuditEvent, User
+from app.gateway.orchestrator import GatewayExecutionOptions
 
 router = APIRouter(prefix="/api", tags=["workspace"])
+
+
+@router.get("/providers", response_model=list[ProviderStatusDto])
+def list_providers(
+    request: Request,
+    _user: User = Depends(get_current_user),
+) -> list[ProviderStatusDto]:
+    return [ProviderStatusDto.model_validate(p) for p in request.app.state.provider_registry.status_summary()]
 
 
 @router.post("/chat", response_model=GatewayResultDto, dependencies=[Depends(require_csrf)])
@@ -35,19 +46,43 @@ def chat(
     if settings.rate_limit_enabled:
         _check_rate_limit(request, request.app.state.limiter, settings.rate_limit_chat, f"chat:{user.id}")
 
+    # Only allow simulated failure/tool fixtures on local/test environments
+    fixture_mode = payload.fixture_mode
+    if settings.environment == "production" and fixture_mode is not FixtureMode.NORMAL:
+        fixture_mode = FixtureMode.NORMAL
+
+    rag_chunks = ()
+    if payload.use_rag:
+        request.app.state.metrics.inc("rag_queries")
+        found = request.app.state.rag_service.search(
+            db,
+            user_id=user.id,
+            role=user.role,
+            query=payload.prompt,
+            top_k=payload.rag_top_k,
+        )
+        rag_chunks = tuple(found)
+
     res = request.app.state.orchestrator.process_prompt(
         db=db,
         user_id=user.id,
         username=user.username,
         user_role=user.role,
         prompt=payload.prompt,
+        options=GatewayExecutionOptions(
+            provider_name=payload.provider,
+            model_override=payload.model,
+            fixture_mode=fixture_mode,
+            rag_chunks=rag_chunks,
+            enable_governed_tools=payload.enable_governed_tools,
+        ),
     )
     data = asdict(res)
     data["privacy_receipt"] = PrivacyReceiptDto(
         masked_count=res.tokenised_count,
         blocked=res.verdict == "BLOCK",
         egress_verified=res.egress_passed,
-        response_inspected=res.response_status != "NOT_INVOKED",
+        response_inspected=res.response_status not in ("NOT_INVOKED", "PROVIDER_ERROR"),
     )
     return GatewayResultDto.model_validate(data)
 

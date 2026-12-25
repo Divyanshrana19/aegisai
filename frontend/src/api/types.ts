@@ -16,6 +16,43 @@ export interface CsrfInfo {
   token: string;
 }
 
+export interface ProviderStatus {
+  id: string;
+  configured: boolean;
+  isMock: boolean;
+  defaultModel: string;
+  invocationCount: number;
+  isDefault: boolean;
+}
+
+export interface StageTimings {
+  detectionMs: number;
+  policyMs: number;
+  tokenizationMs: number;
+  egressMs: number;
+  providerMs: number;
+  responseGuardMs: number;
+  totalMs: number;
+}
+
+export interface RagSourceRef {
+  documentId: number;
+  chunkIndex: number;
+  title: string;
+  sourceName: string;
+  score: number;
+  injectionSuspected: boolean;
+  redactedEntityCount: number;
+}
+
+export interface ToolDecisionRef {
+  toolName: string;
+  allowed: boolean;
+  status: string;
+  reason: string;
+  output: Record<string, unknown> | null;
+}
+
 export interface DecisionSummary {
   category: string;
   startOffset: number;
@@ -42,6 +79,11 @@ export interface GatewayResult {
   verdict: 'ALLOW' | 'MASK' | 'BLOCK' | 'ERROR';
   providerMode: string;
   providerInvoked: boolean;
+  isMock?: boolean;
+  model?: string;
+  errorCode?: string | null;
+  promptTokens?: number;
+  completionTokens?: number;
   sanitizedPrompt: string;
   serializedOutboundPayload: string;
   egressPassed: boolean;
@@ -59,6 +101,9 @@ export interface GatewayResult {
   promptHmacDigest: string;
   outboundDecisions: DecisionSummary[];
   restorationEvents: RestorationEvent[];
+  ragSources?: RagSourceRef[];
+  toolDecisions?: ToolDecisionRef[];
+  stageTimings?: StageTimings;
 }
 
 export interface CategoryBreakdown {
