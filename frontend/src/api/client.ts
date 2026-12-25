@@ -114,6 +114,25 @@ export const api = {
     request<GatewayResult>('/api/chat', {
       method: 'POST',
       body: JSON.stringify({ prompt }),
+  listRagDocuments: () => request<RagDocumentDto[]>('/api/rag/documents'),
+  uploadRagDocument: (payload: {
+    title: string;
+    filename: string;
+    visibility: DocumentVisibility;
+    contentText?: string;
+    contentBase64?: string;
+  }) =>
+    request<RagDocumentDto>('/api/rag/documents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteRagDocument: (id: number) =>
+    request<void>(`/api/rag/documents/${id}`, { method: 'DELETE' }),
+  searchRag: (query: string, topK = 3) =>
+    request<RagSearchResultDto[]>('/api/rag/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, topK }),
+    }),
   listCustomPatterns: () => request<CustomPatternDto[]>('/api/admin/custom-patterns'),
   createCustomPattern: (payload: {
     name: string;

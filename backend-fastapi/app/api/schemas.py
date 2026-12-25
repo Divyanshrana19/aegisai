@@ -169,6 +169,50 @@ class CustomPatternDto(CamelModel):
     updated_at: datetime
 
 
+class RagDocumentUploadRequest(CamelModel):
+    title: str = Field(min_length=1, max_length=200)
+    filename: str = Field(min_length=5, max_length=200)
+    visibility: DocumentVisibility = DocumentVisibility.ORG
+    content_text: str | None = None
+    content_base64: str | None = None
+
+
+class RagDocumentDto(CamelModel):
+    id: int
+    owner_user_id: int
+    title: str
+    source_name: str
+    doc_type: str
+    visibility: str
+    content_sha256: str
+    embedding_provider: str
+    chunk_count: int
+    sanitized_chunk_count: int
+    blocked_chunk_count: int
+    injection_flagged_count: int
+    byte_size: int
+    created_at: datetime
+
+
+class RagSearchRequest(CamelModel):
+    query: str = Field(min_length=1, max_length=500)
+    top_k: int = Field(default=3, ge=1, le=10)
+    min_score: float = Field(default=0.05, ge=0.0, le=1.0)
+
+
+class RagSearchResultDto(CamelModel):
+    document_id: int
+    chunk_id: int
+    title: str
+    source_name: str
+    chunk_index: int
+    visibility: str
+    score: float
+    sanitized_text: str
+    injection_suspected: bool
+    redacted_entity_count: int
+
+
 class AuditEventDto(CamelModel):
     id: int
     request_id: str

@@ -1,6 +1,7 @@
 export type Role = 'EMPLOYEE' | 'SECURITY_ADMIN';
 export type PolicyAction = 'ALLOW' | 'MASK' | 'BLOCK';
 export type TermMatchMode = 'EXACT' | 'PHRASE' | 'KEYWORD';
+export type DocumentVisibility = 'PRIVATE' | 'ORG' | 'ADMIN_ONLY';
 
 export interface UserInfo {
   id: number;
@@ -91,6 +92,48 @@ export interface OverviewSummary {
   vaultKeySource: string;
   categoryBreakdown: CategoryBreakdown[];
   recentActivity: RecentActivityItem[];
+}
+
+export interface RagDocumentDto {
+  id: number;
+  ownerUserId: number;
+  title: string;
+  sourceName: string;
+  docType: 'TXT' | 'MD' | 'PDF';
+  visibility: DocumentVisibility;
+  contentSha256: string;
+  embeddingProvider: string;
+  chunkCount: number;
+  sanitizedChunkCount: number;
+  blockedChunkCount: number;
+  injectionFlaggedCount: number;
+  byteSize: number;
+  createdAt: string;
+}
+
+export interface RagSearchResultDto {
+  documentId: number;
+  chunkId: number;
+  title: string;
+  sourceName: string;
+  chunkIndex: number;
+  visibility: DocumentVisibility;
+  score: number;
+  sanitizedText: string;
+  injectionSuspected: boolean;
+  redactedEntityCount: number;
+}
+
+export interface CustomPatternDto {
+  id: number;
+  name: string;
+  pattern: string;
+  action: PolicyAction;
+  jurisdiction: string;
+  enabled: boolean;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ScenarioCatalogItem {

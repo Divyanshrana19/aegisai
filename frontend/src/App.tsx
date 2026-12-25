@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Database,
   FileText,
   FlaskConical,
   LayoutDashboard,
@@ -12,12 +13,13 @@ import type { UserInfo } from './api/types';
 import { ProtectialLogo } from './components/ProtectialLogo';
 import { AuditExplorerPage } from './pages/AuditExplorerPage';
 import { CanaryLabPage } from './pages/CanaryLabPage';
+import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PolicyManagerPage } from './pages/PolicyManagerPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 
-type Screen = 'overview' | 'workspace' | 'canary' | 'audit' | 'policy';
+type Screen = 'overview' | 'workspace' | 'rag' | 'canary' | 'audit' | 'policy';
 
 interface NavItem {
   id: Screen;
@@ -41,6 +43,13 @@ const NAV_ITEMS: NavItem[] = [
     section: 'workspace',
     adminOnly: false,
     icon: <MessageSquareLock className="w-4 h-4 shrink-0" strokeWidth={1.5} />,
+  },
+  {
+    id: 'rag',
+    label: 'Knowledge base',
+    section: 'workspace',
+    adminOnly: false,
+    icon: <Database className="w-4 h-4 shrink-0" strokeWidth={1.5} />,
   },
   {
     id: 'canary',
@@ -183,6 +192,7 @@ export default function App() {
         <main key={activeScreen} className="flex-1 p-6 lg:p-8 max-w-[1440px] w-full mx-auto page-enter">
           {activeScreen === 'overview' && <OverviewPage role={user.role} />}
           {activeScreen === 'workspace' && <WorkspacePage />}
+          {activeScreen === 'rag' && <KnowledgeBasePage role={user.role} />}
           {activeScreen === 'canary' && isAdmin && <CanaryLabPage />}
           {activeScreen === 'audit' && isAdmin && <AuditExplorerPage />}
           {activeScreen === 'policy' && isAdmin && <PolicyManagerPage />}
