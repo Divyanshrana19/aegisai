@@ -22,7 +22,8 @@ from app.detection.engine import DetectionEngine
 from app.detection.models import DetectionConfig
 from app.policy.engine import PolicyEngine
 from app.policy.models import PolicyDecision, PolicyRuleSnapshot
-from app.provider.mock_llm import MockLlmProvider, ProviderRequest
+from app.provider.base import ProviderRequest
+from app.provider.mock_llm import MockLlmProvider
 from app.security.guards import ResponseGuard
 from app.tokenization.vault import TokenVault
 
