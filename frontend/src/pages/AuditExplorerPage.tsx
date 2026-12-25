@@ -47,7 +47,7 @@ export function AuditExplorerPage() {
 
       <div className="surface-card p-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-inkMuted absolute left-3 top-2.5" strokeWidth={1.5} />
+          <Search className="w-4 h-4 text-inkMuted absolute left-3 top-2.5 pointer-events-none" strokeWidth={1.5} />
           <input
             type="text"
             value={search}
@@ -56,7 +56,7 @@ export function AuditExplorerPage() {
               if (e.key === 'Enter') void loadAudit();
             }}
             placeholder="Search ID, user, category"
-            className="field-input h-9 pl-9"
+            className="field-input h-9 !pl-9"
           />
         </div>
 
@@ -93,15 +93,15 @@ export function AuditExplorerPage() {
             <table className="w-full text-xs text-left">
               <thead className="bg-rail text-inkMuted border-b border-white/[0.08]">
                 <tr>
-                  <th className="py-3 px-3 w-8" />
-                  <th className="py-3 px-3 font-medium">Timestamp</th>
-                  <th className="py-3 px-3 font-medium">Request ID</th>
-                  <th className="py-3 px-3 font-medium">User</th>
-                  <th className="py-3 px-3 font-medium">Verdict</th>
-                  <th className="py-3 px-3 font-medium text-right">Hits</th>
-                  <th className="py-3 px-3 font-medium">Egress</th>
-                  <th className="py-3 px-3 font-medium">Response</th>
-                  <th className="py-3 px-4 font-medium text-right">Latency</th>
+                  <th className="py-3 px-2 w-6" />
+                  <th className="py-3 px-2 font-medium">Timestamp</th>
+                  <th className="py-3 px-2 font-medium">Request ID</th>
+                  <th className="py-3 px-2 font-medium">User</th>
+                  <th className="py-3 px-2 font-medium">Verdict</th>
+                  <th className="py-3 px-2 font-medium text-right">Hits</th>
+                  <th className="py-3 px-2 font-medium">Egress</th>
+                  <th className="py-3 px-2 font-medium">Response</th>
+                  <th className="py-3 px-3 font-medium text-right">Latency</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
@@ -115,32 +115,36 @@ export function AuditExplorerPage() {
                           open ? 'bg-raised' : 'hover:bg-hoverRow'
                         }`}
                       >
-                        <td className="py-3 px-3 text-inkMuted">
+                        <td className="py-3 px-2 text-inkMuted">
                           {open ? (
                             <ChevronDown className="w-4 h-4" strokeWidth={1.5} />
                           ) : (
                             <ChevronRight className="w-4 h-4" strokeWidth={1.5} />
                           )}
                         </td>
-                        <td className="py-3 px-3 font-mono text-inkMuted tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-2 font-mono text-inkMuted tabular-nums whitespace-nowrap">
                           {new Date(ev.createdAt).toLocaleString()}
                         </td>
-                        <td className="py-3 px-3 font-mono text-inkPrimary whitespace-nowrap">{ev.requestId}</td>
-                        <td className="py-3 px-3 text-inkSecondary whitespace-nowrap">{ev.username}</td>
-                        <td className="py-3 px-3">
+                        <td className="py-3 px-2 font-mono text-inkPrimary whitespace-nowrap max-w-[115px] truncate" title={ev.requestId}>
+                          {ev.requestId}
+                        </td>
+                        <td className="py-3 px-2 text-inkSecondary whitespace-nowrap">{ev.username}</td>
+                        <td className="py-3 px-2">
                           <StatusBadge value={ev.finalVerdict} />
                         </td>
-                        <td className="py-3 px-3 font-mono text-inkSecondary text-right tabular-nums">
+                        <td className="py-3 px-2 font-mono text-inkSecondary text-right tabular-nums">
                           {ev.detectionCount}
                         </td>
-                        <td className="py-3 px-3 font-mono text-inkMuted">{ev.egressStatus}</td>
-                        <td className="py-3 px-3 font-mono text-inkMuted">
+                        <td className="py-3 px-2 font-mono text-inkMuted max-w-[130px] truncate" title={ev.egressStatus}>
+                          {ev.egressStatus}
+                        </td>
+                        <td className="py-3 px-2 font-mono text-inkMuted max-w-[140px] truncate" title={ev.responseStatus}>
                           {ev.responseStatus}
                           {ev.responseLeaksCaught > 0 && (
-                            <span className="ml-2 text-semCaution">({ev.responseLeaksCaught} caught)</span>
+                            <span className="ml-1 text-semCaution">({ev.responseLeaksCaught})</span>
                           )}
                         </td>
-                        <td className="py-3 px-4 font-mono text-right text-inkSecondary tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-3 font-mono text-right text-inkSecondary tabular-nums whitespace-nowrap">
                           {ev.latencyMs} ms
                         </td>
                       </tr>

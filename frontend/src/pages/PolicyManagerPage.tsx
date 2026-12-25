@@ -180,7 +180,7 @@ export function PolicyManagerPage() {
                     <select
                       value={r.action}
                       onChange={(e) => updateLocalRule(r.id, { action: e.target.value as PolicyAction })}
-                      className="field-input h-8 py-1 w-28"
+                      className="field-input h-8 py-1 px-2 min-w-[96px]"
                       aria-label={`Action for ${r.category}`}
                     >
                       <option value="ALLOW">Allow</option>
@@ -197,7 +197,7 @@ export function PolicyManagerPage() {
                       onChange={(e) =>
                         updateLocalRule(r.id, { priority: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })
                       }
-                      className="field-input h-8 py-1 w-20 font-mono tabular-nums"
+                      className="field-input h-8 py-1 px-2 w-24 min-w-[76px] font-mono tabular-nums"
                       aria-label={`Priority for ${r.category}`}
                     />
                   </td>
@@ -341,7 +341,7 @@ export function PolicyManagerPage() {
                     <select
                       value={t.action}
                       onChange={(e) => void handleChangeTermAction(t, e.target.value as PolicyAction)}
-                      className="field-input h-8 py-1 w-28"
+                      className="field-input h-8 py-1 px-2 min-w-[96px]"
                       aria-label={`Action for ${t.term}`}
                     >
                       <option value="BLOCK">Block</option>

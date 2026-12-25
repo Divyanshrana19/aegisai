@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Appendix C.3: Same-origin /api proxy to local Spring Boot backend (port 8080)
+// Same-origin /api proxy to local FastAPI backend (port 8000)
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -9,7 +9,11 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:8000',
+        changeOrigin: false,
+      },
+      '/health': {
+        target: 'http://localhost:8000',
         changeOrigin: false,
       },
     },

@@ -1,40 +1,56 @@
-# Protectial — Indian-Context AI Privacy Gateway with Canary Leakage Verification
+# AegisAI / Protectial — Indian-Context AI Privacy Gateway
 
-**Protectial** (`v1.1`) is a local-first, single-organisation academic prototype of an application-layer AI privacy gateway built with **Java 21 / Spring Boot 3.2**, **React 18 / TypeScript / Vite / Tailwind CSS**, **PostgreSQL 15**, and a deterministic offline **MockLLM** provider.
+**AegisAI** (UI brand: **Protectial**, `v1.1`) is a single-organisation, local-first application-layer AI privacy gateway built as a modular monolith with **Python 3.14 / FastAPI + Pydantic v2 + SQLAlchemy 2.x + Alembic**, **PostgreSQL (`psycopg` v3)**, **React 18 / TypeScript / Vite 5 / Tailwind CSS 3**, and a deterministic offline **MockLLM** provider.
 
-It inspects prompts submitted through its controlled internal workspace, detects supported Indian-context structured identifiers and common secrets deterministically in Java, applies configurable `ALLOW` / `MASK` / `BLOCK` policies (`BLOCK > MASK > ALLOW`), encrypts masked spans in an ephemeral in-memory **AES-256-GCM** `TokenVault`, verifies the exact final serialised provider-bound JSON payload at egress, inspects provider responses strictly before authorised restoration, and provides a reproducible **Canary Leakage Lab (`C-01`–`C-08`)** plus a **1,000-case fixed-seed benchmark**.
+> **Honest Scope Notice:** This prototype is **not** zero-knowledge, **not** a certified DLP/CASB product, and does **not** perform free-text `PERSON`/NER detection, real RAG, universal prompt-injection defence, or interception of independent AI apps. See [KNOWN_LIMITATIONS.md](docs/security/KNOWN_LIMITATIONS.md).
 
-> **Honest Scope Notice**: Protectial is **not** zero-knowledge, **not** a certified DLP/CASB product, and does **not** perform arbitrary free-text `PERSON`/NER detection, universal prompt-injection defence, or interception of independent AI apps. See [`documentation/09_TESTING_OPERATIONS_AND_RUNBOOK.md`](documentation/09_TESTING_OPERATIONS_AND_RUNBOOK.md).
+## Single Active Backend
+- **Active backend:** `backend-fastapi/` (`app/main.py`, `pyproject.toml`)
+- **Frontend:** `frontend/` (proxies `/api` and `/health` same-origin to `http://127.0.0.1:8000`)
+- **Legacy backend:** Untouched Java 21 / Spring Boot code remains in `backend/` strictly pending owner approval to archive or remove; it is **not** run or presented as an active backend.
 
 ## Quick Start (Offline, Bounded RAM)
 
 ```powershell
-# 1. Start PostgreSQL 15 Alpine (single container, 256 MB cap)
+# 1. Database (Option A: PostgreSQL via Docker Compose after approval)
 docker compose -f docker-compose.yml up -d
+#    OR Option B (offline SQLite fallback when Docker is stopped):
+$env:AEGIS_DATABASE_URL = 'sqlite:///./local_dev.db'
 
-# 2. Build & run Spring Boot backend (-Xmx384m -XX:+UseSerialGC)
-$env:JAVA_HOME = 'C:\Users\divya\tools\jdk-21'
-$env:MAVEN_OPTS = '-Xmx384m -XX:+UseSerialGC'
-C:\Users\divya\tools\maven\bin\mvn.cmd -o -B -f backend\pom.xml -DskipTests package
-C:\Users\divya\tools\jdk-21\bin\java.exe -Xmx384m -XX:+UseSerialGC -jar backend\target\aegisai-gateway-1.0.0-SNAPSHOT.jar
+# 2. Migrate schema & provision local accounts (Argon2id, no default passwords)
+Set-Location backend-fastapi
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m app.auth.bootstrap --username secadmin --role SECURITY_ADMIN --display-name "Security Admin"
+.\.venv\Scripts\python.exe -m app.auth.bootstrap --username employee --role EMPLOYEE --display-name "Workspace Employee"
 
-# 3. Start Vite frontend (port 5173; proxies /api -> http://localhost:8080)
+# 3. Start FastAPI backend (single worker)
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+
+# 4. Start Vite frontend (new terminal; proxies /api -> :8000)
 Set-Location frontend
 $env:PATH = 'C:\Users\divya\tools\node;' + $env:PATH
 C:\Users\divya\tools\node\npm.cmd run dev
 ```
 
-Open **http://localhost:5173**. Local demo accounts (BCrypt-hashed at startup; overridable via env vars):
-- `employee` / `Employee@Aegis2026!` — Overview and AI workspace
-- `secadmin` / `Admin@Aegis2026!` — All five screens including Canary lab, Audit explorer, Policy manager, and Benchmark
+Open **http://localhost:5173**.
 
-## Clean Shutdown
+## Verified Quality Gates
 
-Press `Ctrl+C` in backend/frontend terminals, then:
 ```powershell
-docker compose -f docker-compose.yml down
+# Backend (from backend-fastapi/)
+.\.venv\Scripts\python.exe -m ruff check app tests
+.\.venv\Scripts\python.exe -m mypy app
+.\.venv\Scripts\python.exe -m pytest -v
+
+# Frontend (from frontend/)
+C:\Users\divya\tools\node\npm.cmd run typecheck
+C:\Users\divya\tools\node\npm.cmd test
+C:\Users\divya\tools\node\npm.cmd run build
 ```
 
-## Full Documentation
-
-Start at [`documentation/00_INDEX.md`](documentation/00_INDEX.md) for the complete end-to-end documentation suite covering architecture, all 13 backend packages, detection/normalisation/policy internals, AES-256-GCM cryptography & audit hygiene, PostgreSQL schema & REST API contracts, frontend design tokens & screens, canary scenarios & actual measured 1,000-case benchmark results, operations runbook, and demo/viva guide.
+## Documentation Suite
+- Engineering: [Audit](docs/engineering/INITIAL_REPOSITORY_AUDIT.md) · [Tech Stack](docs/engineering/TECH_STACK_VERIFICATION.md) · [ADRs](docs/engineering/ARCHITECTURE_DECISIONS.md) · [Implementation Log](docs/engineering/IMPLEMENTATION_LOG.md)
+- Architecture: [System](docs/architecture/SYSTEM_ARCHITECTURE.md) · [Lifecycle](docs/architecture/REQUEST_LIFECYCLE.md) · [Data Model](docs/architecture/DATA_MODEL.md) · [API Contract](docs/architecture/API_CONTRACT.md)
+- Security: [Security Model](docs/security/SECURITY_MODEL.md) · [Known Limitations](docs/security/KNOWN_LIMITATIONS.md)
+- Testing: [Strategy](docs/testing/TEST_STRATEGY.md) · [Canary Scenarios](docs/testing/CANARY_SCENARIOS.md) · [Benchmark](docs/testing/BENCHMARK_METHODOLOGY.md)
+- Demo: [Demonstration Guide](docs/demo/DEMONSTRATION_GUIDE.md) · [Viva Reference](docs/demo/VIVA_REFERENCE.md)

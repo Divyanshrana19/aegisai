@@ -3,20 +3,55 @@ services:
     image: postgres:15-alpine
     container_name: aegisai_postgres
     environment:
-      POSTGRES_DB: ${AEGIS_DB_NAME:-aegisai}
+      POSTGRES_DB: ${AEGIS_DB_NAME:-aegisai_fastapi}
       POSTGRES_USER: ${AEGIS_DB_USER:-aegisai}
       POSTGRES_PASSWORD: ${AEGIS_DB_PASSWORD:-aegisai_local_dev}
     ports:
-      - "${AEGIS_DB_PORT:-5432}:5432"
+      - "127.0.0.1:${AEGIS_DB_PORT:-5432}:5432"
     volumes:
-      - aegisai_pgdata:/var/lib/postgresql/data
+      # Fresh volume preserves legacy Java Flyway volume (aegisai_aegisai_pgdata) untouched
+      - aegisai_fastapi_pgdata:/var/lib/postgresql/data
     mem_limit: 256m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${AEGIS_DB_USER:-aegisai} -d ${AEGIS_DB_NAME:-aegisai}"]
+      test: ["CMD-SHELL", "pg_isready -U ${AEGIS_DB_USER:-aegisai} -d ${AEGIS_DB_NAME:-aegisai_fastapi}"]
       interval: 5s
       timeout: 5s
       retries: 10
-    restart: "no"
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend-fastapi
+      dockerfile: Dockerfile
+    container_name: aegisai_backend
+    environment:
+      AEGIS_ENVIRONMENT: ${AEGIS_ENVIRONMENT:-local}
+      AEGIS_DATABASE_URL: postgresql+psycopg://${AEGIS_DB_USER:-aegisai}:${AEGIS_DB_PASSWORD:-aegisai_local_dev}@postgres:5432/${AEGIS_DB_NAME:-aegisai_fastapi}
+      AEGIS_VAULT_KEY_B64: ${AEGIS_VAULT_KEY_B64:-}
+      AEGIS_AUDIT_HMAC_KEY_B64: ${AEGIS_AUDIT_HMAC_KEY_B64:-}
+      AEGIS_COOKIE_SECURE: ${AEGIS_COOKIE_SECURE:-false}
+      AEGIS_ALLOWED_ORIGINS: ${AEGIS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      AEGIS_GEMINI_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 384m
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: aegisai_frontend
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
 
 volumes:
-  aegisai_pgdata:
+  aegisai_fastapi_pgdata:

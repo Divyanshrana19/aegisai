@@ -118,9 +118,10 @@ export function LoginPage({ onLoginSuccess }: Props) {
 
           <div className="pt-4 border-t border-white/[0.08] text-xs text-inkMuted space-y-1.5 leading-relaxed">
             <p>
-              Seeded accounts use BCrypt hashes: <code className="font-mono text-inkSecondary">employee</code> for
-              workspace access and <code className="font-mono text-inkSecondary">secadmin</code> for canary lab, audit,
-              and policy administration.
+              Local accounts are provisioned via the bootstrap CLI using Argon2id hashes:{' '}
+              <code className="font-mono text-inkSecondary">employee</code> for workspace access and{' '}
+              <code className="font-mono text-inkSecondary">secadmin</code> for canary lab, audit, and policy
+              administration.
             </p>
             <p>Protected by HttpOnly, SameSite=Lax sessions and cookie-backed CSRF headers.</p>
           </div>

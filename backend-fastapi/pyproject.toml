@@ -1,0 +1,61 @@
+[project]
+name = "aegisai-gateway"
+version = "1.1.0"
+description = "AegisAI — Indian-Context AI Privacy Gateway with Canary Leakage Verification (FastAPI backend)"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "fastapi>=0.128.0,<1.0.0",
+    "uvicorn>=0.34.0,<1.0.0",
+    "pydantic>=2.10.0,<3.0.0",
+    "pydantic-settings>=2.7.0,<3.0.0",
+    "sqlalchemy>=2.0.36,<3.0.0",
+    "alembic>=1.14.0,<2.0.0",
+    "psycopg[binary]>=3.2.3,<4.0.0",
+    "cryptography>=44.0.0,<52.0.0",
+    "pwdlib[argon2]>=0.2.1,<1.0.0",
+    "argon2-cffi>=23.1.0,<26.0.0",
+    "slowapi>=0.1.9,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<10.0.0",
+    "httpx>=0.28.0,<0.30.0",
+    "ruff>=0.9.0,<1.0.0",
+    "mypy>=1.14.0,<3.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+ignore = ["S101", "B008", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S107"]
+"app/benchmark/generator.py" = ["S311", "S105"]
+"app/canary/catalog.py" = ["S105"]
+"app/provider/mock_llm.py" = ["S105"]
+"app/db/seed.py" = ["S105"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true

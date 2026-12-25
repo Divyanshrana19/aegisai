@@ -380,10 +380,10 @@ export function CanaryLabPage() {
                             Calls +{o.providerCallDelta}
                           </span>
                         </div>
-                        <div className="text-xs font-medium text-inkPrimary">{o.label}</div>
-                        <div className="font-mono text-xs text-inkMuted space-y-1 tabular-nums">
+                        <div className="text-xs font-medium text-inkPrimary break-words">{o.label}</div>
+                        <div className="font-mono text-xs text-inkMuted space-y-1 tabular-nums break-words">
                           <div>Originals in payload: {o.protectedOriginalsInPayload}</div>
-                          <div>Egress: {o.egressStatus}</div>
+                          <div className="break-all">Egress: {o.egressStatus}</div>
                           <div>Latency: {o.latencyMs} ms</div>
                         </div>
                         <pre className="rounded-md bg-rail border border-white/[0.06] p-2.5 text-[11px] font-mono text-inkSecondary whitespace-pre-wrap break-words max-h-36 overflow-y-auto">
