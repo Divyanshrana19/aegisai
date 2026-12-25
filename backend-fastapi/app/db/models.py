@@ -96,6 +96,82 @@ class RestrictedTerm(Base):
     )
 
 
+class CustomPattern(Base):
+    """Admin-configured regex recognizers validated by ReDoS guards."""
+
+    __tablename__ = "custom_patterns"
+    __table_args__ = (
+        CheckConstraint("action IN ('ALLOW', 'MASK', 'BLOCK')", name="ck_custom_patterns_action"),
+    )
+
+    id: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    pattern: Mapped[str] = mapped_column(String(160), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    jurisdiction: Mapped[str] = mapped_column(String(16), nullable=False, default="GLOBAL")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    description: Mapped[str] = mapped_column(String(512), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class RagDocument(Base):
+    """Ingested knowledge-base document metadata (privacy-sanitized chunks stored separately)."""
+
+    __tablename__ = "rag_documents"
+    __table_args__ = (
+        CheckConstraint("visibility IN ('PRIVATE', 'ORG', 'ADMIN_ONLY')", name="ck_rag_docs_visibility"),
+        CheckConstraint("doc_type IN ('TXT', 'MD', 'PDF')", name="ck_rag_docs_type"),
+        Index("idx_rag_docs_owner", "owner_user_id"),
+        Index("idx_rag_docs_visibility", "visibility"),
+    )
+
+    id: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
+    owner_user_id: Mapped[int] = mapped_column(PK_BIGINT, ForeignKey("users.id"), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    doc_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    visibility: Mapped[str] = mapped_column(String(24), nullable=False, default="ORG")
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding_provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sanitized_chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    blocked_chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    injection_flagged_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    byte_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    chunks: Mapped[list[RagChunk]] = relationship(back_populates="document", cascade="all, delete-orphan")
+
+
+class RagChunk(Base):
+    """Sanitized document chunk + JSON-encoded embedding vector (portable Postgres/SQLite)."""
+
+    __tablename__ = "rag_chunks"
+    __table_args__ = (
+        UniqueConstraint("document_id", "chunk_index", name="uq_rag_chunks_doc_idx"),
+        Index("idx_rag_chunks_doc_id", "document_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(
+        PK_BIGINT, ForeignKey("rag_documents.id", ondelete="CASCADE"), nullable=False
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    char_start: Mapped[int] = mapped_column(Integer, nullable=False)
+    char_end: Mapped[int] = mapped_column(Integer, nullable=False)
+    sanitized_text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[str] = mapped_column(Text, nullable=False)
+    redacted_entity_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    injection_suspected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    detection_categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    document: Mapped[RagDocument] = relationship(back_populates="chunks")
+
+
 class AuditEvent(Base):
     """Strictly metadata-only audit event. Never stores prompts, PII, secrets, or decrypted mappings."""
 
