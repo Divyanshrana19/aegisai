@@ -105,3 +105,28 @@ def search_rag_documents(
     return [RagSearchResultDto.model_validate(asdict(h)) for h in hits]
 
 
+@tools_router.get("", response_model=list[ToolDefinitionDto])
+def list_tools(
+    request: Request,
+    _user: User = Depends(get_current_user),
+) -> list[ToolDefinitionDto]:
+    defs = request.app.state.tool_registry.definitions()
+    return [ToolDefinitionDto.model_validate(asdict(d)) for d in defs]
+
+
+@tools_router.post("/evaluate", response_model=ToolDecisionDto, dependencies=[Depends(require_csrf)])
+def evaluate_tool(
+    request: Request,
+    payload: ToolEvaluateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db_dep),
+) -> ToolDecisionDto:
+    decision = request.app.state.tool_registry.evaluate_and_execute(
+        db,
+        ToolCallRequest(id="api-eval", name=payload.tool_name, arguments=payload.arguments),
+        user_id=user.id,
+        user_role=user.role,
+        request_blocked=False,
+    )
+    request.app.state.metrics.inc("tool_allowed" if decision.allowed else "tool_rejected")
+    return ToolDecisionDto.model_validate(asdict(decision))

@@ -213,6 +213,25 @@ class RagSearchResultDto(CamelModel):
     redacted_entity_count: int
 
 
+class ToolDefinitionDto(CamelModel):
+    name: str
+    description: str
+    parameters_schema: dict[str, Any]
+
+
+class ToolEvaluateRequest(CamelModel):
+    tool_name: str = Field(min_length=1, max_length=64)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolDecisionDto(CamelModel):
+    tool_name: str
+    allowed: bool
+    status: str
+    reason: str
+    sanitized_output: dict[str, Any] | None
+
+
 class AuditEventDto(CamelModel):
     id: int
     request_id: str
