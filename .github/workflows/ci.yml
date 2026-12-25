@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   backend:
-    name: Backend (FastAPI / pytest / ruff / mypy)
+    name: Backend (FastAPI / Ruff / Mypy / Pytest / pip-audit)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -29,11 +29,52 @@ jobs:
         run: python -m ruff check app tests
       - name: Mypy typecheck
         run: python -m mypy app
-      - name: Pytest suite
+      - name: Pytest suite (unit, contract, security, RAG, concurrency)
         run: python -m pytest -v
+      - name: Dependency vulnerability scan
+        run: python -m pip_audit
+
+  postgres-integration:
+    name: PostgreSQL 15 Integration & Migration Roundtrip
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: aegisai_ci
+          POSTGRES_USER: aegisai_ci
+          POSTGRES_PASSWORD: ci_disposable_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U aegisai_ci -d aegisai_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    defaults:
+      run:
+        working-directory: backend-fastapi
+    env:
+      AEGIS_DATABASE_URL: postgresql+psycopg://aegisai_ci:ci_disposable_password@127.0.0.1:5432/aegisai_ci
+      AEGIS_ENVIRONMENT: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Verify Alembic upgrade -> downgrade -> upgrade on PostgreSQL
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade base
+          python -m alembic upgrade head
+      - name: Seed and verify PostgreSQL queries
+        run: |
+          python -c "from app.core.config import get_settings; from app.db.session import build_engine, build_sessionmaker; from app.db.seed import seed_policies_and_terms; eng=build_engine(get_settings().resolved_database_url()); SF=build_sessionmaker(eng); db=SF(); print(seed_policies_and_terms(db)); db.close(); eng.dispose()"
 
   frontend:
-    name: Frontend (React / Vitest / build)
+    name: Frontend (React / Vitest / Build / Audit)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,3 +94,5 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+      - name: Runtime dependency audit
+        run: npm audit --omit=dev --audit-level=high

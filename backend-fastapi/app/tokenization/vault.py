@@ -92,7 +92,14 @@ class TokenVault:
     ) -> TokenEntryMeta:
         with self._lock:
             self._cleanup_expired_locked()
-            token_id = base64.urlsafe_b64encode(os.urandom(_TOKEN_RANDOM_BYTES)).decode("ascii").rstrip("=")
+            token_id = ""
+            for _ in range(5):
+                candidate = base64.urlsafe_b64encode(os.urandom(_TOKEN_RANDOM_BYTES)).decode("ascii").rstrip("=")
+                if candidate not in self._entries_by_token:
+                    token_id = candidate
+                    break
+            if not token_id:
+                raise RuntimeError("Unable to allocate unique token ID.")
             nonce = os.urandom(_NONCE_BYTES)
             aad = _build_aad(request_id, user_id, token_id)
             ciphertext = self._aesgcm.encrypt(nonce, plaintext.encode("utf-8"), aad)

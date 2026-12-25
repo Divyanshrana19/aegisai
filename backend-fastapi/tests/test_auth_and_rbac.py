@@ -20,7 +20,8 @@ def test_health_probes_reveal_no_secrets(client):
 
     ready = client.get("/health/ready")
     assert ready.status_code == 200
-    assert ready.json() == {"status": "ready"}
+    assert ready.json()["status"] == "ready"
+    assert ready.json()["defaultProvider"] == "MOCK_LLM"
     assert "sqlite" not in ready.text.lower()
     assert "postgres" not in ready.text.lower()
 
@@ -111,7 +112,7 @@ def test_rbac_blocks_employee_from_admin_endpoints(client):
 def test_admin_policy_and_restricted_term_crud_affects_live_gateway(client):
     h = login_as(client, "test_admin", "AdmTest#Synthetic2026")
     policies = client.get("/api/admin/policies").json()
-    assert len(policies) == 12
+    assert len(policies) == 18
 
     # Add restricted term -> verify live BLOCK
     created = client.post(
@@ -154,7 +155,7 @@ def test_admin_policy_and_restricted_term_crud_affects_live_gateway(client):
 
 def test_oversized_body_and_malformed_requests_rejected(client):
     h = login_as(client, "test_employee", "EmpTest#Synthetic2026")
-    big = client.post("/api/chat", json={"prompt": "A" * 70_000}, headers=h)
+    big = client.post("/api/chat", content="{" + '"prompt":"' + ("A" * 3_200_000) + '"}', headers={**h, "Content-Type": "application/json"})
     assert big.status_code == 413
 
     empty = client.post("/api/chat", json={"prompt": "   "}, headers=h)

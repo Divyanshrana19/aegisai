@@ -29,9 +29,22 @@ from app.api.schemas import (
 )
 from app.auth.deps import get_db_dep, get_settings_dep, require_admin, require_csrf
 from app.core.config import Settings
-from app.db.models import AuditEvent, PolicyRule, RestrictedTerm, User
+from app.db.models import AuditEvent, CustomPattern, PolicyRule, RestrictedTerm, User
+from app.detection.contextual import validate_safe_custom_regex
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+# ---- Operational Metrics ----
+@router.get("/metrics")
+def operational_metrics(
+    request: Request,
+    _admin: User = Depends(require_admin),
+) -> dict[str, object]:
+    snap: dict[str, object] = dict(request.app.state.metrics.snapshot())
+    snap["providers"] = request.app.state.provider_registry.status_summary()
+    snap["embeddingProvider"] = request.app.state.rag_service._embedding_provider.mode
+    return snap
 
 
 # ---- Policies ----

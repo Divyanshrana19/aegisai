@@ -1,21 +1,35 @@
 from __future__ import annotations
 
+import contextvars
+import json
 import logging
 import sys
+from datetime import UTC, datetime
+
+request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
+
+
+class _StructuredSafeFormatter(logging.Formatter):
+    """Emits single-line JSON logs with correlation ID and zero prompt/secret payloads."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "ts": datetime.now(UTC).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "requestId": request_id_ctx.get(),
+            "message": record.getMessage(),
+        }
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def configure_logging() -> None:
-    """Configure minimal safe structured-style logging; avoids uvicorn payload dumps."""
     root = logging.getLogger()
     if root.handlers:
         return
     handler = logging.StreamHandler(sys.stdout)
-    formatter = logging.Formatter(
-        fmt="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-        datefmt="%Y-%m-%dT%H:%M:%S%z",
-    )
-    handler.setFormatter(formatter)
+    handler.setFormatter(_StructuredSafeFormatter())
     root.setLevel(logging.INFO)
     root.addHandler(handler)
-    # Keep SQLAlchemy from ever logging bound parameter values (which could contain user metadata)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+    logging.getLogger("httpx").setLevel(logging.WARNING)

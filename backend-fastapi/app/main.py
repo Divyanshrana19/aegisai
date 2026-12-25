@@ -163,9 +163,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="AegisAI Privacy Gateway API",
-        version="1.1.0",
-        description="Indian-Context AI Privacy Gateway with Canary Leakage Verification",
+        version="1.2.0",
+        description="Privacy and Governance Gateway for AI Applications",
         lifespan=lifespan,
+        docs_url=None if settings.environment == "production" else "/docs",
+        redoc_url=None if settings.environment == "production" else "/redoc",
     )
 
     app.state.settings = settings
@@ -192,30 +194,36 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_origins=settings.cors_origins_list(),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Accept", "Content-Type", settings.csrf_header_name],
+        allow_headers=["Accept", "Content-Type", settings.csrf_header_name, "X-Request-ID"],
     )
 
     @app.middleware("http")
     async def security_and_size_middleware(request: Request, call_next) -> Response:
-        content_len = request.headers.get("content-length")
-        if content_len:
-            try:
-                if int(content_len) > settings.max_body_bytes:
+        corr_id = request.headers.get("x-request-id") or f"http-{uuid.uuid4().hex[:12]}"
+        tok = request_id_ctx.set(corr_id[:64])
+        try:
+            content_len = request.headers.get("content-length")
+            if content_len:
+                try:
+                    if int(content_len) > settings.max_body_bytes:
+                        return JSONResponse(
+                            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                            content={"error": "PAYLOAD_TOO_LARGE", "message": "Request body exceeds allowed size limit."},
+                        )
+                except ValueError:
                     return JSONResponse(
-                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                        content={"error": "PAYLOAD_TOO_LARGE", "message": "Request body exceeds allowed size limit."},
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        content={"error": "INVALID_CONTENT_LENGTH", "message": "Malformed Content-Length header."},
                     )
-            except ValueError:
-                return JSONResponse(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    content={"error": "INVALID_CONTENT_LENGTH", "message": "Malformed Content-Length header."},
-                )
-        response: Response = await call_next(request)
-        for header, value in SECURITY_HEADERS.items():
-            response.headers.setdefault(header, value)
-        if settings.cookie_secure:
-            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        return response
+            response: Response = await call_next(request)
+            response.headers["X-Request-ID"] = corr_id[:64]
+            for header, value in SECURITY_HEADERS.items():
+                response.headers.setdefault(header, value)
+            if settings.cookie_secure:
+                response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+            return response
+        finally:
+            request_id_ctx.reset(tok)
 
     @app.get("/health/live", tags=["health"])
     def health_live() -> dict[str, str]:
