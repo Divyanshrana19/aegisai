@@ -1,56 +1,47 @@
-# AegisAI / Protectial — Indian-Context AI Privacy Gateway
+# AegisAI — Privacy and Governance Gateway for AI Applications
 
-**AegisAI** (UI brand: **Protectial**, `v1.1`) is a single-organisation, local-first application-layer AI privacy gateway built as a modular monolith with **Python 3.14 / FastAPI + Pydantic v2 + SQLAlchemy 2.x + Alembic**, **PostgreSQL (`psycopg` v3)**, **React 18 / TypeScript / Vite 5 / Tailwind CSS 3**, and a deterministic offline **MockLLM** provider.
+**AegisAI** (`v1.2.0`, UI brand: **Protectial**) is a single-tenant, modular-monolith privacy and policy enforcement layer between applications and AI providers.
 
-> **Honest Scope Notice:** This prototype is **not** zero-knowledge, **not** a certified DLP/CASB product, and does **not** perform free-text `PERSON`/NER detection, real RAG, universal prompt-injection defence, or interception of independent AI apps. See [KNOWN_LIMITATIONS.md](docs/security/KNOWN_LIMITATIONS.md).
+- **Sole Active Backend:** `backend-fastapi/` — Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic, PostgreSQL (`psycopg` v3), AES-256-GCM in-memory `TokenVault`, Argon2id DB-backed sessions, CSRF, RBAC, rate limiting, Gemini & OpenAI REST adapters + offline `MockLLM`, privacy-aware RAG (`.txt`/`.md`/`.pdf`), and governed tool-call validation.
+- **Frontend:** `frontend/` — React 18, TypeScript, Vite 5, Tailwind CSS 3 (Overview, AI Workspace, Knowledge Base/RAG, Canary Lab, Audit Explorer, Policy Manager).
 
-## Single Active Backend
-- **Active backend:** `backend-fastapi/` (`app/main.py`, `pyproject.toml`)
-- **Frontend:** `frontend/` (proxies `/api` and `/health` same-origin to `http://127.0.0.1:8000`)
-- **Legacy backend:** Untouched Java 21 / Spring Boot code remains in `backend/` strictly pending owner approval to archive or remove; it is **not** run or presented as an active backend.
+> **Honest Scope Notice:** Not zero-knowledge, not a certified DLP/CASB product, and context-gated detectors are not full ML NER. See [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
 
-## Quick Start (Offline, Bounded RAM)
+## Quick Start (Docker Compose)
 
 ```powershell
-# 1. Database (Option A: PostgreSQL via Docker Compose after approval)
-docker compose -f docker-compose.yml up -d
-#    OR Option B (offline SQLite fallback when Docker is stopped):
-$env:AEGIS_DATABASE_URL = 'sqlite:///./local_dev.db'
+# Interactive persistent operator console (non-elevated)
+.\start-aegisai.cmd
 
-# 2. Migrate schema & provision local accounts (Argon2id, no default passwords)
-Set-Location backend-fastapi
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m app.auth.bootstrap --username secadmin --role SECURITY_ADMIN --display-name "Security Admin"
-.\.venv\Scripts\python.exe -m app.auth.bootstrap --username employee --role EMPLOYEE --display-name "Workspace Employee"
-
-# 3. Start FastAPI backend (single worker)
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
-
-# 4. Start Vite frontend (new terminal; proxies /api -> :8000)
-Set-Location frontend
-$env:PATH = 'C:\Users\divya\tools\node;' + $env:PATH
-C:\Users\divya\tools\node\npm.cmd run dev
+# Or directly
+docker compose -f docker-compose.yml up -d --build
 ```
 
-Open **http://localhost:5173**.
+Open **http://localhost:5173** (API OpenAPI dev docs at **http://127.0.0.1:8000/docs**).
+
+Provision local accounts via hidden Argon2id prompt (no hardcoded passwords):
+```powershell
+docker compose -f docker-compose.yml exec backend python -m app.auth.bootstrap --username secadmin --role SECURITY_ADMIN --display-name "Security Admin"
+docker compose -f docker-compose.yml exec backend python -m app.auth.bootstrap --username employee --role EMPLOYEE --display-name "Workspace Employee"
+```
+
+## Canonical Documentation (`docs/`)
+- [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [API](docs/API.md) · [Configuration](docs/CONFIGURATION.md)
+- [Development](docs/DEVELOPMENT.md) · [Testing](docs/TESTING.md) · [Database](docs/DATABASE.md)
+- [AI Providers](docs/AI_PROVIDERS.md) · [RAG](docs/RAG.md) · [Deployment](docs/DEPLOYMENT.md) · [Operations](docs/OPERATIONS.md)
+- [Known Limitations](docs/KNOWN_LIMITATIONS.md) · [Implementation Log](docs/IMPLEMENTATION_LOG.md)
 
 ## Verified Quality Gates
-
 ```powershell
-# Backend (from backend-fastapi/)
-.\.venv\Scripts\python.exe -m ruff check app tests
-.\.venv\Scripts\python.exe -m mypy app
-.\.venv\Scripts\python.exe -m pytest -v
+# Backend (backend-fastapi/.venv)
+python -m ruff check app tests
+python -m mypy app
+python -m pytest -v
+python -m pip_audit
 
-# Frontend (from frontend/)
-C:\Users\divya\tools\node\npm.cmd run typecheck
-C:\Users\divya\tools\node\npm.cmd test
-C:\Users\divya\tools\node\npm.cmd run build
+# Frontend (frontend/)
+npm run typecheck
+npm test
+npm run build
+npm audit --omit=dev
 ```
-
-## Documentation Suite
-- Engineering: [Audit](docs/engineering/INITIAL_REPOSITORY_AUDIT.md) · [Tech Stack](docs/engineering/TECH_STACK_VERIFICATION.md) · [ADRs](docs/engineering/ARCHITECTURE_DECISIONS.md) · [Implementation Log](docs/engineering/IMPLEMENTATION_LOG.md)
-- Architecture: [System](docs/architecture/SYSTEM_ARCHITECTURE.md) · [Lifecycle](docs/architecture/REQUEST_LIFECYCLE.md) · [Data Model](docs/architecture/DATA_MODEL.md) · [API Contract](docs/architecture/API_CONTRACT.md)
-- Security: [Security Model](docs/security/SECURITY_MODEL.md) · [Known Limitations](docs/security/KNOWN_LIMITATIONS.md)
-- Testing: [Strategy](docs/testing/TEST_STRATEGY.md) · [Canary Scenarios](docs/testing/CANARY_SCENARIOS.md) · [Benchmark](docs/testing/BENCHMARK_METHODOLOGY.md)
-- Demo: [Demonstration Guide](docs/demo/DEMONSTRATION_GUIDE.md) · [Viva Reference](docs/demo/VIVA_REFERENCE.md)

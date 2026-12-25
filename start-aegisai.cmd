@@ -10,7 +10,7 @@ echo ===========================================================================
 echo  AegisAI / Protectial — Persistent Local Stack Operator Wrapper
 echo  Mode: Standard non-elevated user session (host-safety compliant)
 echo  Compose file: %COMPOSE_FILE%
-echo  Legacy DB volume preserved untouched: aegisai_aegisai_pgdata
+echo  Persistent DB volume: aegisai_fastapi_pgdata
 echo ============================================================================
 echo.
 

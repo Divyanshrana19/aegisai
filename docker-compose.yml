@@ -9,7 +9,7 @@ services:
     ports:
       - "127.0.0.1:${AEGIS_DB_PORT:-5432}:5432"
     volumes:
-      # Fresh volume preserves legacy Java Flyway volume (aegisai_aegisai_pgdata) untouched
+      # Persistent PostgreSQL data volume for the active FastAPI stack
       - aegisai_fastapi_pgdata:/var/lib/postgresql/data
     mem_limit: 256m
     healthcheck:
