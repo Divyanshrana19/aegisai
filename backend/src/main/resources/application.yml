@@ -1,0 +1,83 @@
+server:
+  port: ${AEGIS_SERVER_PORT:8080}
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 2
+    max-http-form-post-size: 64KB
+    max-swallow-size: 64KB
+  servlet:
+    session:
+      timeout: 60m
+      cookie:
+        name: PROTECTIAL_SESSION
+        http-only: true
+        same-site: lax
+        path: /
+        secure: ${AEGIS_COOKIE_SECURE:false}
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  application:
+    name: protectial-gateway
+  servlet:
+    multipart:
+      enabled: false
+  datasource:
+    url: jdbc:postgresql://${AEGIS_DB_HOST:localhost}:${AEGIS_DB_PORT:5432}/${AEGIS_DB_NAME:aegisai}
+    username: ${AEGIS_DB_USER:aegisai}
+    password: ${AEGIS_DB_PASSWORD:aegisai_local_dev}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      pool-name: AegisHikariPool
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+        show_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    validate-on-migrate: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: INFO
+    com.aegisai: INFO
+    org.hibernate.SQL: WARN
+
+aegis:
+  auth:
+    seed-demo-users: ${AEGIS_SEED_DEMO_USERS:true}
+    demo-employee-password: ${AEGIS_DEMO_EMPLOYEE_PASSWORD:Employee@Aegis2026!}
+    demo-admin-password: ${AEGIS_DEMO_ADMIN_PASSWORD:Admin@Aegis2026!}
+  gateway:
+    max-prompt-chars: 8000
+    max-response-chars: 16000
+    provider-timeout-ms: 5000
+  vault:
+    key-base64: ${AEGIS_VAULT_KEY_B64:}
+    ttl-seconds: 300
+  audit:
+    hmac-key-base64: ${AEGIS_AUDIT_HMAC_KEY_B64:}
+  provider:
+    mode: ${AEGIS_PROVIDER_MODE:MOCK}
+    gemini-enabled: ${AEGIS_GEMINI_ENABLED:false}
+    gemini-api-key: ${AEGIS_GEMINI_API_KEY:}

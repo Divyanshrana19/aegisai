@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: aegisai_postgres
+    environment:
+      POSTGRES_DB: ${AEGIS_DB_NAME:-aegisai}
+      POSTGRES_USER: ${AEGIS_DB_USER:-aegisai}
+      POSTGRES_PASSWORD: ${AEGIS_DB_PASSWORD:-aegisai_local_dev}
+    ports:
+      - "${AEGIS_DB_PORT:-5432}:5432"
+    volumes:
+      - aegisai_pgdata:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AEGIS_DB_USER:-aegisai} -d ${AEGIS_DB_NAME:-aegisai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: "no"
+
+volumes:
+  aegisai_pgdata:

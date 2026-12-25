@@ -1,0 +1,9 @@
+package com.aegisai.gateway.provider;
+
+public enum FixtureMode {
+    NORMAL,
+    EXTERNAL_CONTEXT_AADHAAR_LEAK,
+    EXTERNAL_CONTEXT_API_KEY_LEAK,
+    EXTERNAL_CONTEXT_UPI_LEAK,
+    FORGED_PLACEHOLDER_IN_RESPONSE
+}
