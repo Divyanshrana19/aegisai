@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 import uuid
@@ -8,7 +9,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditHmacService, AuditRecordInput, AuditService
-from app.core.enums import EntityCategory, FixtureMode, PolicyAction
+from app.core.enums import FixtureMode, PolicyAction
 from app.core.logging import request_id_ctx
 from app.core.metrics import MetricsCollector
 from app.detection.engine import DetectionEngine
@@ -16,10 +17,23 @@ from app.detection.models import DetectionConfig
 from app.policy.engine import PolicyEngine
 from app.policy.models import PolicyDecision, PolicyRuleSnapshot
 from app.policy.service import PolicyService
-from app.provider.base import AiProvider, ProviderError, ProviderRequest
+from app.provider.base import (
+    AiProvider,
+    ProviderError,
+    ProviderRequest,
+    ToolResultMessage,
+    ToolRoundRecord,
+)
 from app.provider.registry import ProviderRegistry
-from app.rag.service import RetrievedChunk, format_untrusted_context_block
+from app.rag.service import (
+    RagInspectionError,
+    RagQueryBlockedError,
+    RagService,
+    RetrievedChunk,
+    format_untrusted_context_block,
+)
 from app.security.guards import EgressGuard, ResponseGuard, RestorationEvent
+from app.security.outbound import OutboundSanitizer
 from app.tokenization.vault import TokenEntryMeta, TokenVault
 from app.tools.registry import GovernedToolRegistry, ToolDecision
 
@@ -97,12 +111,18 @@ class GatewayExecutionOptions:
     inject_sanitization_defect_for_test: bool = False
     simulate_expired_token_before_restore_for_test: bool = False
     extra_protected_originals: tuple[str, ...] = field(default_factory=tuple)
+    use_rag: bool = False
+    rag_top_k: int = 3
     rag_chunks: tuple[RetrievedChunk, ...] = ()
     enable_governed_tools: bool = False
 
 
 class GatewayOrchestrator:
-    """Fail-closed outbound, fail-safe inbound 16-step per-request security pipeline."""
+    """Fail-closed outbound, fail-safe inbound 16-step per-request security pipeline.
+
+    Uses the shared OutboundSanitizer across main prompts, RAG queries, retrieved context,
+    and bounded governed tool-call rounds.
+    """
 
     def __init__(
         self,
@@ -117,8 +137,11 @@ class GatewayOrchestrator:
         hmac_service: AuditHmacService | None = None,
         max_prompt_chars: int = 8000,
         max_response_chars: int = 16000,
+        max_tool_rounds: int = 2,
         provider_registry: ProviderRegistry | None = None,
         tool_registry: GovernedToolRegistry | None = None,
+        rag_service: RagService | None = None,
+        outbound_sanitizer: OutboundSanitizer | None = None,
         metrics: MetricsCollector | None = None,
     ) -> None:
         self._detection_engine = detection_engine
@@ -127,6 +150,9 @@ class GatewayOrchestrator:
         self._default_vault = default_vault
         self._egress_guard = egress_guard
         self._response_guard = response_guard
+        self._sanitizer = outbound_sanitizer or OutboundSanitizer(
+            detection_engine, policy_engine, egress_guard
+        )
         if provider_registry is not None:
             self._registry = provider_registry
         elif ai_provider is not None:
@@ -137,7 +163,9 @@ class GatewayOrchestrator:
         self._hmac_service = hmac_service
         self._max_prompt_chars = max_prompt_chars
         self._max_response_chars = max_response_chars
+        self._max_tool_rounds = max(1, min(max_tool_rounds, 4))
         self._tool_registry = tool_registry
+        self._rag_service = rag_service
         self._metrics = metrics or MetricsCollector()
 
     def process_prompt(
@@ -148,6 +176,7 @@ class GatewayOrchestrator:
         user_role: str,
         prompt: str,
         options: GatewayExecutionOptions | None = None,
+        detection_config_override: DetectionConfig | None = None,
     ) -> GatewayResult:
         opts = options or GatewayExecutionOptions()
         start_ns = time.perf_counter_ns()
@@ -185,28 +214,30 @@ class GatewayOrchestrator:
                     prompt_digest, start_ns, p_err, opts.persist_audit,
                 )
 
-            # Steps 4-5: Normalize & detect
-            t0 = time.perf_counter_ns()
-            det_res = self._detection_engine.detect(
+            # Steps 4-7b & 9 (first pass, prompt-only) through shared OutboundSanitizer
+            san = self._sanitizer.sanitize(
                 prompt,
-                DetectionConfig.full_engine(),
-                snapshot.restricted_terms,
-                snapshot.custom_patterns,
+                snapshot,
+                request_id=request_id,
+                user_id=user_id,
+                redact_mode="TOKENIZE",
+                token_vault=vault,
+                detection_config=detection_config_override or DetectionConfig.full_engine(),
+                extra_protected_originals=opts.extra_protected_originals,
+                inject_sanitization_defect_for_test=opts.inject_sanitization_defect_for_test,
             )
-            det_ms_f = (time.perf_counter_ns() - t0) / 1_000_000.0
-            self._metrics.observe_ms("detection", det_ms_f)
+            self._metrics.observe_ms("detection", san.detection_ms)
+            self._metrics.observe_ms("policy", san.policy_ms)
+            if san.transform_ms > 0:
+                self._metrics.observe_ms("tokenization", san.transform_ms)
+            if san.egress_ms > 0:
+                self._metrics.observe_ms("egress", san.egress_ms)
 
-            # Step 6: Policy evaluation
-            t0 = time.perf_counter_ns()
-            ev = self._policy_engine.evaluate(det_res.detections, snapshot)
-            pol_ms_f = (time.perf_counter_ns() - t0) / 1_000_000.0
-            self._metrics.observe_ms("policy", pol_ms_f)
-
-            # Step 7: BLOCK short-circuits strictly before tokenisation & provider invocation
-            if ev.overall_action is PolicyAction.BLOCK:
+            # Step 7: BLOCK short-circuits strictly before RAG embedding, tokenization, & provider call!
+            if san.verdict == "BLOCK":
                 total_ms_f = (time.perf_counter_ns() - start_ns) / 1_000_000.0
                 e2e_ms = int(max(0, total_ms_f))
-                summaries = _build_summaries(ev.decisions, {})
+                summaries = _build_summaries(san.decisions, {})
                 self._metrics.inc("verdict_block")
                 self._metrics.observe_ms("total", total_ms_f)
                 if opts.persist_audit and db is not None:
@@ -214,60 +245,122 @@ class GatewayOrchestrator:
                         db,
                         AuditRecordInput(
                             request_id, user_id, username, user_role, provider.mode, False,
-                            ev.decisions, "BLOCK", "BLOCKED_PRE_PROVIDER", "NOT_INVOKED",
+                            san.decisions, "BLOCK", "BLOCKED_PRE_PROVIDER", "NOT_INVOKED",
                             0, 0, 0, e2e_ms, prompt_digest, None,
                         ),
                     )
-                logger.info("Gateway BLOCK [detections=%s, latencyMs=%s]", len(ev.decisions), e2e_ms)
+                logger.info("Gateway BLOCK [detections=%s, latencyMs=%s]", len(san.decisions), e2e_ms)
                 return GatewayResult(
                     request_id, "BLOCK", provider.mode, False,
                     "[Blocked before provider invocation — no outbound payload prepared]",
                     "", True, "BLOCKED_PRE_PROVIDER", 0,
                     "NOT_INVOKED", 0,
                     f"[Protectial Gateway] Request blocked by policy before calling the AI provider. "
-                    f"Detected {ev.blocked_count} blocking finding(s).",
-                    0, 0, 0, int(round(det_ms_f)), e2e_ms, e2e_ms, prompt_digest,
+                    f"Detected {san.blocked_count} blocking finding(s).",
+                    0, 0, 0, int(round(san.detection_ms)), e2e_ms, e2e_ms, prompt_digest,
                     summaries, [], [],
                     is_mock=provider.is_mock, model=opts.model_override or provider.default_model,
-                    stage_timings=StageTimings(det_ms_f, pol_ms_f, 0.0, 0.0, 0.0, 0.0, total_ms_f),
+                    stage_timings=StageTimings(san.detection_ms, san.policy_ms, 0.0, 0.0, 0.0, 0.0, total_ms_f),
                 )
 
-            # Step 7b: Request-scoped AES-256-GCM tokenization
-            t0 = time.perf_counter_ns()
-            sorted_decisions = sorted(ev.decisions, key=lambda d: d.start_offset)
-            token_cache: dict[str, TokenEntryMeta] = {}
-            ordinal_counters: dict[EntityCategory, int] = {}
-            decision_tokens: dict[int, TokenEntryMeta] = {}
-            protected_originals: list[str] = list(opts.extra_protected_originals)
-
-            mask_idx = 0
-            for idx, d in enumerate(sorted_decisions):
-                if d.action is not PolicyAction.MASK:
-                    continue
-                original_value = prompt[d.start_offset : d.end_offset]
-                protected_originals.append(original_value)
-                if opts.inject_sanitization_defect_for_test and mask_idx == 0:
-                    mask_idx += 1
-                    continue
-                cache_key = f"{d.primary_category.value}|{original_value}"
-                meta = token_cache.get(cache_key)
-                if meta is None:
-                    nxt = ordinal_counters.get(d.primary_category, 0) + 1
-                    ordinal_counters[d.primary_category] = nxt
-                    meta = vault.store(
-                        request_id, user_id, d.primary_category, original_value, f"{d.primary_category.value}_{nxt}"
+            if not san.allowed or san.verdict == "ERROR":
+                vault.purge_request(request_id)
+                total_ms_f = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+                e2e_ms = int(max(0, total_ms_f))
+                summaries = _build_summaries(san.decisions, san.decision_tokens)
+                self._metrics.inc("egress_failures")
+                self._metrics.inc("verdict_error")
+                err_code = (
+                    "DETECTION_FAIL_CLOSED"
+                    if san.egress.status in ("DETECTION_FAILURE", "POLICY_FAILURE")
+                    else "EGRESS_GUARD_FAILURE"
+                )
+                if opts.persist_audit and db is not None:
+                    self._audit_service.record(
+                        db,
+                        AuditRecordInput(
+                            request_id, user_id, username, user_role, provider.mode, False,
+                            san.decisions, "ERROR", san.egress.status, "NOT_INVOKED",
+                            0, len(san.token_cache), 0, e2e_ms, prompt_digest, err_code,
+                        ),
                     )
-                    token_cache[cache_key] = meta
-                decision_tokens[idx] = meta
-                mask_idx += 1
+                logger.warning(
+                    "Gateway EGRESS_FAIL [status=%s, leaked=%s, residual=%s]",
+                    san.egress.status, san.egress.known_originals_leaked, san.egress.residual_detections,
+                )
+                return GatewayResult(
+                    request_id, "ERROR", provider.mode, False,
+                    "[Withheld by Egress Guard]",
+                    "[REDACTED_FAILED_PAYLOAD]" if san.egress.serialized_payload else "",
+                    False, san.egress.status, san.egress.known_originals_leaked,
+                    "NOT_INVOKED", 0,
+                    "[Protectial Egress Guard] Transmission halted because a protected value or residual sensitive entity survived sanitisation.",
+                    len(san.token_cache), 0, 0,
+                    int(round(san.detection_ms)), _elapsed_ms(start_ns), e2e_ms, prompt_digest,
+                    summaries, [], [],
+                    is_mock=provider.is_mock, model=opts.model_override or provider.default_model,
+                    error_code=err_code,
+                    stage_timings=StageTimings(san.detection_ms, san.policy_ms, san.transform_ms, san.egress_ms, 0.0, 0.0, total_ms_f),
+                )
 
-            sanitized_prompt = _build_sanitized_prompt(prompt, sorted_decisions, decision_tokens)
-            summaries = _build_summaries(sorted_decisions, decision_tokens)
-            tok_ms_f = (time.perf_counter_ns() - t0) / 1_000_000.0
-            self._metrics.observe_ms("tokenization", tok_ms_f)
+            sanitized_prompt = san.sanitized_text
+            summaries = _build_summaries(san.decisions, san.decision_tokens)
+            issued_placeholders = {m.placeholder for m in san.token_cache.values()}
+            protected_originals = san.protected_originals
 
-            # Step 8: Optional RAG untrusted context (re-inspected by EgressGuard!)
-            rag_sources = [
+            # Step 8: Privacy-safe RAG retrieval (STRICTLY after prompt sanitization/BLOCK!)
+            chunks: list[RetrievedChunk] = list(opts.rag_chunks)
+            if opts.use_rag and self._rag_service is not None and db is not None:
+                self._metrics.inc("rag_queries")
+                redacted_query = _redact_for_rag_query(prompt, san.decisions)
+                try:
+                    found = self._rag_service.search(
+                        db,
+                        user_id=user_id,
+                        username=username,
+                        role=user_role,
+                        query=redacted_query,
+                        top_k=opts.rag_top_k,
+                        request_id=f"{request_id}-rag",
+                        persist_audit=False,
+                    )
+                    chunks.extend(found)
+                except RagQueryBlockedError:
+                    vault.purge_request(request_id)
+                    total_ms_f = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+                    e2e_ms = int(max(0, total_ms_f))
+                    self._metrics.inc("verdict_block")
+                    return GatewayResult(
+                        request_id, "BLOCK", provider.mode, False,
+                        "[Blocked before RAG embedding invocation]",
+                        "", True, "BLOCKED_PRE_EMBEDDING", 0, "NOT_INVOKED", 0,
+                        "[Protectial Gateway] Query blocked before invoking the RAG embedding provider.",
+                        0, 0, 0, int(round(san.detection_ms)), e2e_ms, e2e_ms, prompt_digest,
+                        summaries, [], [],
+                        is_mock=provider.is_mock, model=opts.model_override or provider.default_model,
+                        stage_timings=StageTimings(san.detection_ms, san.policy_ms, 0.0, 0.0, 0.0, 0.0, total_ms_f),
+                    )
+                except (ProviderError, RagInspectionError) as rag_err:
+                    vault.purge_request(request_id)
+                    err_obj = (
+                        rag_err
+                        if isinstance(rag_err, ProviderError)
+                        else ProviderError(
+                            code=_map_rag_error_code(),
+                            message=str(rag_err),
+                            provider_mode=self._rag_service.embedding_provider.mode,
+                        )
+                    )
+                    return self._record_provider_error(
+                        db, request_id, user_id, username, user_role, provider.mode,
+                        prompt_digest, start_ns, err_obj, opts.persist_audit,
+                        provider_invoked=False, summaries=summaries,
+                        det_ms=san.detection_ms, pol_ms=san.policy_ms,
+                        tok_ms=san.transform_ms, eg_ms=san.egress_ms,
+                        tokenised_count=len(san.token_cache),
+                    )
+
+            rag_sources: list[dict[str, object]] = [
                 {
                     "documentId": c.document_id,
                     "chunkIndex": c.chunk_index,
@@ -277,69 +370,67 @@ class GatewayOrchestrator:
                     "injectionSuspected": c.injection_suspected,
                     "redactedEntityCount": c.redacted_entity_count,
                 }
-                for c in opts.rag_chunks
+                for c in chunks
             ]
-            system_instruction = format_untrusted_context_block(list(opts.rag_chunks)) if opts.rag_chunks else ""
-            # Check combined outbound text (prompt + any retrieved context)
-            combined_outbound = (
-                f"{sanitized_prompt}\n\n{system_instruction}" if system_instruction else sanitized_prompt
-            )
+            system_instruction = format_untrusted_context_block(chunks) if chunks else ""
+            egress_res = san.egress
+            eg_ms_f = san.egress_ms
 
-            permit_allow = snapshot.forced_override_action is PolicyAction.ALLOW or (
-                ev.masked_count == 0 and ev.allowed_count > 0 and ev.blocked_count == 0
-            )
-            issued_placeholders = {m.placeholder for m in token_cache.values()}
+            # Step 9b: If RAG context attached, re-verify combined payload via EgressGuard
+            if system_instruction:
+                permit_allow = snapshot.forced_override_action is PolicyAction.ALLOW or (
+                    san.masked_count == 0 and san.allowed_count > 0 and san.blocked_count == 0
+                )
+                combined_outbound = f"{sanitized_prompt}\n\n{system_instruction}"
+                t0 = time.perf_counter_ns()
+                egress_res = self._egress_guard.verify(
+                    request_id, combined_outbound, protected_originals, issued_placeholders, snapshot, permit_allow
+                )
+                eg_ms_f += (time.perf_counter_ns() - t0) / 1_000_000.0
+                if not egress_res.passed:
+                    vault.purge_request(request_id)
+                    total_ms_f = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+                    e2e_ms = int(max(0, total_ms_f))
+                    self._metrics.inc("egress_failures")
+                    self._metrics.inc("verdict_error")
+                    if opts.persist_audit and db is not None:
+                        self._audit_service.record(
+                            db,
+                            AuditRecordInput(
+                                request_id, user_id, username, user_role, provider.mode, False,
+                                san.decisions, "ERROR", egress_res.status, "NOT_INVOKED",
+                                0, len(san.token_cache), 0, e2e_ms, prompt_digest, "EGRESS_GUARD_FAILURE",
+                            ),
+                        )
+                    return GatewayResult(
+                        request_id, "ERROR", provider.mode, False,
+                        "[Withheld by Egress Guard — RAG context]",
+                        "[REDACTED_FAILED_PAYLOAD]", False, egress_res.status, egress_res.known_originals_leaked,
+                        "NOT_INVOKED", 0,
+                        "[Protectial Egress Guard] Retrieved context failed outbound egress verification.",
+                        len(san.token_cache), 0, 0,
+                        int(round(san.detection_ms)), _elapsed_ms(start_ns), e2e_ms, prompt_digest,
+                        summaries, [], [],
+                        is_mock=provider.is_mock, model=opts.model_override or provider.default_model,
+                        error_code="EGRESS_GUARD_FAILURE",
+                        rag_sources=rag_sources,
+                        stage_timings=StageTimings(san.detection_ms, san.policy_ms, san.transform_ms, eg_ms_f, 0.0, 0.0, total_ms_f),
+                    )
 
-            # Step 9: EgressGuard against exact serialized payload
-            t0 = time.perf_counter_ns()
-            egress_res = self._egress_guard.verify(
-                request_id, combined_outbound, protected_originals, issued_placeholders, snapshot, permit_allow
-            )
-            eg_ms_f = (time.perf_counter_ns() - t0) / 1_000_000.0
-            self._metrics.observe_ms("egress", eg_ms_f)
             gateway_pre_ms = _elapsed_ms(start_ns)
 
-            if not egress_res.passed:
-                vault.purge_request(request_id)
-                total_ms_f = (time.perf_counter_ns() - start_ns) / 1_000_000.0
-                e2e_ms = int(max(0, total_ms_f))
-                self._metrics.inc("egress_failures")
-                self._metrics.inc("verdict_error")
-                if opts.persist_audit and db is not None:
-                    self._audit_service.record(
-                        db,
-                        AuditRecordInput(
-                            request_id, user_id, username, user_role, provider.mode, False,
-                            sorted_decisions, "ERROR", egress_res.status, "NOT_INVOKED",
-                            0, len(token_cache), 0, e2e_ms, prompt_digest, "EGRESS_GUARD_FAILURE",
-                        ),
-                    )
-                logger.warning(
-                    "Gateway EGRESS_FAIL [status=%s, leaked=%s, residual=%s]",
-                    egress_res.status, egress_res.known_originals_leaked, egress_res.residual_detections,
-                )
-                return GatewayResult(
-                    request_id, "ERROR", provider.mode, False,
-                    "[Withheld by Egress Guard]",
-                    "[REDACTED_FAILED_PAYLOAD]" if egress_res.serialized_payload else "",
-                    False, egress_res.status, egress_res.known_originals_leaked,
-                    "NOT_INVOKED", 0,
-                    "[Protectial Egress Guard] Transmission halted because a protected value or residual sensitive entity survived sanitisation.",
-                    len(token_cache), 0, 0,
-                    int(round(det_ms_f)), gateway_pre_ms, e2e_ms, prompt_digest,
-                    summaries, [], [],
-                    is_mock=provider.is_mock, model=opts.model_override or provider.default_model,
-                    error_code="EGRESS_GUARD_FAILURE",
-                    rag_sources=rag_sources,
-                    stage_timings=StageTimings(det_ms_f, pol_ms_f, tok_ms_f, eg_ms_f, 0.0, 0.0, total_ms_f),
-                )
-
-            # Step 10: Invoke selected provider (NO silent fallback to a different provider!)
+            # Step 10: Invoke selected provider with bounded governed tool-call loop (NO silent fallback!)
             tools_defs = (
                 self._tool_registry.definitions()
                 if opts.enable_governed_tools and self._tool_registry is not None
                 else ()
             )
+            tool_decisions_out: list[dict[str, object]] = []
+            tool_history: list[ToolRoundRecord] = []
+            total_prompt_tokens = 0
+            total_completion_tokens = 0
+            prov_ms_f = 0.0
+
             t0 = time.perf_counter_ns()
             self._metrics.inc("provider_calls")
             try:
@@ -359,22 +450,27 @@ class GatewayOrchestrator:
                     db, request_id, user_id, username, user_role, provider.mode,
                     prompt_digest, start_ns, p_err, opts.persist_audit,
                     provider_invoked=True, summaries=summaries,
-                    det_ms=det_ms_f, pol_ms=pol_ms_f, tok_ms=tok_ms_f, eg_ms=eg_ms_f,
-                    tokenised_count=len(token_cache),
+                    det_ms=san.detection_ms, pol_ms=san.policy_ms,
+                    tok_ms=san.transform_ms, eg_ms=eg_ms_f,
+                    tokenised_count=len(san.token_cache),
                 )
-            prov_ms_f = (time.perf_counter_ns() - t0) / 1_000_000.0
-            self._metrics.observe_ms("provider", prov_ms_f)
+            prov_ms_f += (time.perf_counter_ns() - t0) / 1_000_000.0
+            total_prompt_tokens += provider_resp.usage.prompt_tokens
+            total_completion_tokens += provider_resp.usage.completion_tokens
 
-            # Optional test hook for Canary C-08
-            if opts.simulate_expired_token_before_restore_for_test:
-                vault.purge_request(request_id)
-
-            # Step 11-14: Governed tool-call validation (if provider requested tools)
-            tool_decisions_out: list[dict[str, object]] = []
-            if provider_resp.tool_calls and self._tool_registry is not None and db is not None:
+            # Bounded tool-call follow-up cycle (same provider only; sanitized outputs only!)
+            for _round in range(self._max_tool_rounds):
+                if not (provider_resp.tool_calls and self._tool_registry is not None and db is not None):
+                    break
+                round_results: list[ToolResultMessage] = []
                 for tc in provider_resp.tool_calls:
                     td: ToolDecision = self._tool_registry.evaluate_and_execute(
-                        db, tc, user_id=user_id, user_role=user_role, request_blocked=False
+                        db,
+                        tc,
+                        user_id=user_id,
+                        user_role=user_role,
+                        request_blocked=False,
+                        request_id=f"{request_id}-tr{_round}",
                     )
                     self._metrics.inc("tool_allowed" if td.allowed else "tool_rejected")
                     tool_decisions_out.append(
@@ -386,6 +482,64 @@ class GatewayOrchestrator:
                             "output": td.sanitized_output,
                         }
                     )
+                    result_obj = (
+                        td.sanitized_output
+                        if (td.allowed and td.sanitized_output is not None)
+                        else {"allowed": False, "status": td.status, "reason": td.reason}
+                    )
+                    result_json = json.dumps(result_obj, ensure_ascii=False, separators=(",", ":"))
+                    # Re-verify exact provider-bound tool result JSON through EgressGuard!
+                    tool_eg = self._egress_guard.verify(
+                        f"{request_id}-tr{_round}",
+                        result_json,
+                        protected_originals,
+                        issued_placeholders,
+                        snapshot,
+                        False,
+                    )
+                    if not tool_eg.passed:
+                        result_json = json.dumps(
+                            {"allowed": False, "status": "REJECTED_EGRESS_FAILURE", "reason": "Tool result blocked by EgressGuard."}
+                        )
+                    round_results.append(
+                        ToolResultMessage(tool_call_id=tc.id, name=tc.name, content_json=result_json)
+                    )
+
+                tool_history.append(ToolRoundRecord(tool_calls=provider_resp.tool_calls, results=tuple(round_results)))
+                # Send sanitized tool results back to the SAME provider (bounded loop)
+                t0 = time.perf_counter_ns()
+                self._metrics.inc("provider_calls")
+                try:
+                    provider_resp = provider.generate(
+                        ProviderRequest(
+                            request_id=request_id,
+                            sanitized_prompt=sanitized_prompt,
+                            fixture_mode=FixtureMode.NORMAL,
+                            system_instruction=system_instruction,
+                            model=opts.model_override,
+                            tools=tools_defs,
+                            tool_history=tuple(tool_history),
+                        )
+                    )
+                except ProviderError as p_err:
+                    vault.purge_request(request_id)
+                    return self._record_provider_error(
+                        db, request_id, user_id, username, user_role, provider.mode,
+                        prompt_digest, start_ns, p_err, opts.persist_audit,
+                        provider_invoked=True, summaries=summaries,
+                        det_ms=san.detection_ms, pol_ms=san.policy_ms,
+                        tok_ms=san.transform_ms, eg_ms=eg_ms_f,
+                        tokenised_count=len(san.token_cache),
+                    )
+                prov_ms_f += (time.perf_counter_ns() - t0) / 1_000_000.0
+                total_prompt_tokens += provider_resp.usage.prompt_tokens
+                total_completion_tokens += provider_resp.usage.completion_tokens
+
+            self._metrics.observe_ms("provider", prov_ms_f)
+
+            # Optional test hook for Canary C-08
+            if opts.simulate_expired_token_before_restore_for_test:
+                vault.purge_request(request_id)
 
             # Step 11-15: ResponseGuard strictly BEFORE restoration
             t0 = time.perf_counter_ns()
@@ -401,7 +555,7 @@ class GatewayOrchestrator:
             if not resp_res.delivered:
                 verdict = "BLOCK"
                 self._metrics.inc("verdict_block")
-            elif ev.masked_count > 0 or resp_res.response_leaks_caught > 0:
+            elif san.masked_count > 0 or resp_res.response_leaks_caught > 0:
                 verdict = "MASK"
                 self._metrics.inc("verdict_mask")
             else:
@@ -417,8 +571,8 @@ class GatewayOrchestrator:
                     db,
                     AuditRecordInput(
                         request_id, user_id, username, user_role, provider_resp.provider_mode, True,
-                        sorted_decisions, verdict, egress_res.status, resp_res.status,
-                        resp_res.response_leaks_caught, len(token_cache), resp_res.restored_count,
+                        san.decisions, verdict, egress_res.status, resp_res.status,
+                        resp_res.response_leaks_caught, len(san.token_cache), resp_res.restored_count,
                         e2e_ms, prompt_digest, None if resp_res.delivered else resp_res.status,
                     ),
                 )
@@ -429,16 +583,18 @@ class GatewayOrchestrator:
                 True, egress_res.status, 0,
                 resp_res.status, resp_res.response_leaks_caught,
                 resp_res.final_response,
-                len(token_cache), resp_res.restored_count, resp_res.rejected_token_count,
-                int(round(det_ms_f)), gateway_pre_ms, e2e_ms, prompt_digest,
+                len(san.token_cache), resp_res.restored_count, resp_res.rejected_token_count,
+                int(round(san.detection_ms)), gateway_pre_ms, e2e_ms, prompt_digest,
                 summaries, resp_res.response_decisions, resp_res.restoration_events,
                 is_mock=provider_resp.is_mock,
                 model=provider_resp.model,
-                prompt_tokens=provider_resp.usage.prompt_tokens,
-                completion_tokens=provider_resp.usage.completion_tokens,
+                prompt_tokens=total_prompt_tokens,
+                completion_tokens=total_completion_tokens,
                 rag_sources=rag_sources,
                 tool_decisions=tool_decisions_out,
-                stage_timings=StageTimings(det_ms_f, pol_ms_f, tok_ms_f, eg_ms_f, prov_ms_f, rg_ms_f, total_ms_f),
+                stage_timings=StageTimings(
+                    san.detection_ms, san.policy_ms, san.transform_ms, eg_ms_f, prov_ms_f, rg_ms_f, total_ms_f
+                ),
             )
         except ValueError:
             raise
@@ -525,18 +681,19 @@ class GatewayOrchestrator:
         )
 
 
-def _build_sanitized_prompt(
-    original: str,
-    sorted_decisions: list[PolicyDecision],
-    decision_tokens: dict[int, TokenEntryMeta],
-) -> str:
+def _redact_for_rag_query(original: str, decisions: list[PolicyDecision]) -> str:
+    """Replace MASK spans irreversibly so vault tokens are never sent to embedding providers."""
     out = original
-    for idx in range(len(sorted_decisions) - 1, -1, -1):
-        d = sorted_decisions[idx]
-        meta = decision_tokens.get(idx)
-        if d.action is PolicyAction.MASK and meta is not None:
-            out = out[: d.start_offset] + meta.placeholder + out[d.end_offset :]
+    for d in sorted(decisions, key=lambda x: x.start_offset, reverse=True):
+        if d.action is PolicyAction.MASK:
+            out = out[: d.start_offset] + f"[REDACTED_{d.primary_category.value}]" + out[d.end_offset :]
     return out
+
+
+def _map_rag_error_code():
+    from app.provider.base import ProviderErrorCode
+
+    return ProviderErrorCode.PROVIDER_OUTAGE
 
 
 def _build_summaries(

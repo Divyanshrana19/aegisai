@@ -51,6 +51,19 @@ class ToolCallRequest:
 
 
 @dataclass(frozen=True)
+class ToolResultMessage:
+    tool_call_id: str
+    name: str
+    content_json: str
+
+
+@dataclass(frozen=True)
+class ToolRoundRecord:
+    tool_calls: tuple[ToolCallRequest, ...]
+    results: tuple[ToolResultMessage, ...]
+
+
+@dataclass(frozen=True)
 class TokenUsage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -68,6 +81,7 @@ class ProviderRequest:
     temperature: float = 0.2
     max_tokens: int = 1024
     tools: tuple[ToolDefinition, ...] = ()
+    tool_history: tuple[ToolRoundRecord, ...] = ()
     structured_json: bool = False
 
 

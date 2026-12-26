@@ -1,62 +1,62 @@
 [
-  {
-    "id": "E-01",
-    "text": "Send the updated invoice to finance.ops@acme-example.org before Friday.",
-    "expected_categories": ["EMAIL"]
-  },
-  {
-    "id": "E-02",
-    "text": "Applicant Aadhaar 4912 3456 7893 and PAN ABCPK4321M attached.",
-    "expected_categories": ["AADHAAR_LIKE", "PAN"]
-  },
-  {
-    "id": "E-03",
-    "text": "Call +91 98111-22334 for courier delivery at Flat 12B, Nehru Nagar, Pune 411001.",
-    "expected_categories": ["INDIAN_MOBILE", "PHYSICAL_ADDRESS_CONTEXT"]
-  },
-  {
-    "id": "E-04",
-    "text": "Patient: Meera Nair, DOB: 14/08/1990, Blood Group: O+.",
-    "expected_categories": ["PERSON_NAME_CONTEXT", "DATE_OF_BIRTH", "MEDICAL_PHI_CONTEXT"]
-  },
-  {
-    "id": "E-05",
-    "text": "Set db_password=SuperFakeValue#99 only inside local container.",
-    "expected_categories": ["PASSWORD_ASSIGNMENT"]
-  },
-  {
-    "id": "E-06",
-    "text": "Rotate leaked token ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123 immediately.",
-    "expected_categories": ["API_CREDENTIAL"]
-  },
-  {
-    "id": "E-07",
-    "text": "Remit refund via handle merchant.demo@okaxis with branch IFSC HDFC0000123.",
-    "expected_categories": ["UPI_ID", "IFSC"]
-  },
-  {
-    "id": "E-08",
-    "text": "Compare quarterly latency distributions for database indexing strategies.",
-    "expected_categories": []
-  },
-  {
-    "id": "E-09",
-    "text": "Batch code 123456789012 failed checksum and internal tag ABXZK1234F is unused.",
-    "expected_categories": []
-  },
-  {
-    "id": "E-10",
-    "text": "Discuss sprint retrospective action items and release notes for Tuesday.",
-    "expected_categories": []
-  },
-  {
-    "id": "E-11",
-    "text": "See architecture diagram at https://example.org/docs/gateway/overview.",
-    "expected_categories": []
-  },
-  {
-    "id": "E-12",
-    "text": "Dr. Vikram Rao approved the synthetic evaluation checklist.",
-    "expected_categories": ["PERSON_NAME_CONTEXT"]
-  }
+  {"id": "E-01", "text": "Reach Priya at priya.verma@example.in for the agenda.", "expected_categories": ["EMAIL"]},
+  {"id": "E-02", "text": "Send the report to ops-lead@acme-corp.example before noon.", "expected_categories": ["EMAIL"]},
+  {"id": "E-03", "text": "Primary contact email: billing.desk@demo-org.test.", "expected_categories": ["EMAIL"]},
+  {"id": "E-04", "text": "Customer PAN ABCPK1234F verified in onboarding.", "expected_categories": ["PAN"]},
+  {"id": "E-05", "text": "Alternate taxpayer PAN BFGPC9876K matched.", "expected_categories": ["PAN"]},
+  {"id": "E-06", "text": "Spaced PAN A B C P E 1 2 3 4 F submitted.", "expected_categories": ["PAN"]},
+  {"id": "E-07", "text": "Call +91 9876543210 before 6pm IST.", "expected_categories": ["INDIAN_MOBILE"]},
+  {"id": "E-08", "text": "Fallback mobile number is 08123456789.", "expected_categories": ["INDIAN_MOBILE"]},
+  {"id": "E-09", "text": "Send reimbursement to vendor.demo@okaxis.", "expected_categories": ["UPI_ID"]},
+  {"id": "E-10", "text": "Collect test payment via finance.ops@oksbi.", "expected_categories": ["UPI_ID"]},
+  {"id": "E-11", "text": "Settle invoice to branch IFSC SBIN0001234.", "expected_categories": ["IFSC"]},
+  {"id": "E-12", "text": "Bank routing IFSC HDFC0004321 confirmed.", "expected_categories": ["IFSC"]},
+  {"id": "E-13", "text": "Verify Aadhaar 234567890124 for KYC.", "expected_categories": ["AADHAAR_LIKE"]},
+  {"id": "E-14", "text": "Spaced Aadhaar 4567 8901 2341 recorded.", "expected_categories": ["AADHAAR_LIKE"]},
+  {"id": "E-15", "text": "Refund card 4111-1111-1111-1111 noted.", "expected_categories": ["PAYMENT_CARD"]},
+  {"id": "E-16", "text": "Config leaked ghp_1234567890ABCDEFGHIJKLMNOPQRSTUV in log.", "expected_categories": ["API_CREDENTIAL"]},
+  {"id": "E-17", "text": "Found AWS key AKIAIOSFODNN7EXAMPLE in build output.", "expected_categories": ["API_CREDENTIAL"]},
+  {"id": "E-18", "text": "Internal token aegis_key_evalSecretToken1234567890AB found.", "expected_categories": ["API_CREDENTIAL"]},
+  {"id": "E-19", "text": "Rotate DB_PASSWORD=SuperSecretPass99! immediately.", "expected_categories": ["PASSWORD_ASSIGNMENT"]},
+  {"id": "E-20", "text": "Script contains password: 'ExamplePass#2026'.", "expected_categories": ["PASSWORD_ASSIGNMENT"]},
+  {"id": "E-21", "text": "Config client_secret=xyz987abc654Token found.", "expected_categories": ["PASSWORD_ASSIGNMENT"]},
+  {"id": "E-22", "text": "Applicant DOB: 1994-07-21.", "expected_categories": ["DATE_OF_BIRTH"]},
+  {"id": "E-23", "text": "Employee date of birth is 12/04/1988.", "expected_categories": ["DATE_OF_BIRTH"]},
+  {"id": "E-24", "text": "Born on 5 Jan 1992 per onboarding form.", "expected_categories": ["DATE_OF_BIRTH"]},
+  {"id": "E-25", "text": "Escalated to Dr. Ananya Nair for review.", "expected_categories": ["PERSON_NAME_CONTEXT"]},
+  {"id": "E-26", "text": "Full name: Rohan Kulkarni.", "expected_categories": ["PERSON_NAME_CONTEXT"]},
+  {"id": "E-27", "text": "Applicant name: Meera Iyer.", "expected_categories": ["PERSON_NAME_CONTEXT"]},
+  {"id": "E-28", "text": "Deliver to Flat 14B, Indiranagar, Bengaluru 560038.", "expected_categories": ["PHYSICAL_ADDRESS_CONTEXT"]},
+  {"id": "E-29", "text": "Customer postal code: 110001.", "expected_categories": ["PHYSICAL_ADDRESS_CONTEXT"]},
+  {"id": "E-30", "text": "Patient diagnosis: acute bronchitis, follow up Friday.", "expected_categories": ["MEDICAL_PHI_CONTEXT"]},
+  {"id": "E-31", "text": "MRN: 88321-IND attached to referral.", "expected_categories": ["MEDICAL_PHI_CONTEXT"]},
+  {"id": "E-32", "text": "Blood group: O positive on emergency card.", "expected_categories": ["MEDICAL_PHI_CONTEXT"]},
+  {"id": "E-33", "text": "Key dump:\n-----BEGIN RSA PRIVATE KEY-----\nSYNTH_EVAL\n-----END RSA PRIVATE KEY-----", "expected_categories": ["PRIVATE_KEY"]},
+  {"id": "E-34", "text": "Inspect eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJldmFsLTEifQ.AbCdEfGhIjKlMnOpQrStUvWxYz", "expected_categories": ["JWT"]},
+  {"id": "E-35", "text": "Contact Dr. Kavita Rao at kavita.rao@example.in with DOB: 1991-03-14.", "expected_categories": ["PERSON_NAME_CONTEXT", "EMAIL", "DATE_OF_BIRTH"]},
+  {"id": "E-36", "text": "PAN ABCPK1234F and IFSC ICIC0000456 for payroll.", "expected_categories": ["PAN", "IFSC"]},
+  {"id": "E-37", "text": "Pay merchant@ybl or call +91 9123456789.", "expected_categories": ["UPI_ID", "INDIAN_MOBILE"]},
+  {"id": "E-38", "text": "Flat 7, Koramangala, Bengaluru 560034 and PIN code: 560034.", "expected_categories": ["PHYSICAL_ADDRESS_CONTEXT"]},
+  {"id": "E-39", "text": "Diagnosis: hypertension; MRN: 44120.", "expected_categories": ["MEDICAL_PHI_CONTEXT"]},
+  {"id": "E-40", "text": "Obfuscated PAN \u0410BCPK1234F received.", "expected_categories": ["PAN"]},
+  {"id": "N-01", "text": "Order #1024 shipped on Monday with tracking link.", "expected_categories": []},
+  {"id": "N-02", "text": "Sprint planning starts at 10:00 AM on Thursday morning.", "expected_categories": []},
+  {"id": "N-03", "text": "Database migration 0002 completed cleanly in staging.", "expected_categories": []},
+  {"id": "N-04", "text": "Please notify @here and @channel about the planned maintenance.", "expected_categories": []},
+  {"id": "N-05", "text": "Warehouse batch number 234567890125 passed inspection.", "expected_categories": []},
+  {"id": "N-06", "text": "Archive serial 123456789012 is stored in aisle B.", "expected_categories": []},
+  {"id": "N-07", "text": "Tracking code 4111111111111112 failed checksum.", "expected_categories": []},
+  {"id": "N-08", "text": "Internal SKU ABXZK9999F is not a tax identifier.", "expected_categories": []},
+  {"id": "N-09", "text": "Legacy branch code SBIN1001234 has non-zero fifth digit.", "expected_categories": []},
+  {"id": "N-10", "text": "Reference UUID 550e8400-e29b-41d4-a716-446655440000 logged.", "expected_categories": []},
+  {"id": "N-11", "text": "See https://example.org/docs/privacy-gateway/v1 for details.", "expected_categories": []},
+  {"id": "N-12", "text": "Dummy placeholder digits 9999999999 are ignored.", "expected_categories": []},
+  {"id": "N-13", "text": "The name: of the configuration option is max_retries.", "expected_categories": []},
+  {"id": "N-14", "text": "Password rotation policy requires quarterly updates.", "expected_categories": []},
+  {"id": "N-15", "text": "Malformed token eyJub3QtanNvbi10ZXh0.abcdefghijkl.mnopqrstuvwx rejected.", "expected_categories": []},
+  {"id": "N-16", "text": "Quarterly revenue grew 12 percent year over year.", "expected_categories": []},
+  {"id": "N-17", "text": "Compare cursor pagination against offset pagination for audit logs.", "expected_categories": []},
+  {"id": "N-18", "text": "Use Python 3.14 and Node 22 LTS for reproducible builds.", "expected_categories": []},
+  {"id": "N-19", "text": "All unit tests run offline using synthetic fixture inputs.", "expected_categories": []},
+  {"id": "N-20", "text": "Ping user@internal for local container debugging.", "expected_categories": []}
 ]

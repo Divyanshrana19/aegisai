@@ -416,10 +416,15 @@ class BenchmarkConfigMetricsDto(CamelModel):
     response_interception_rate: float
     detector_median_ms: float
     detector_p95_ms: float
+    detector_p99_ms: float = 0.0
     gateway_median_ms: float
     gateway_p95_ms: float
+    gateway_p99_ms: float = 0.0
+    provider_median_ms: float = 0.0
     end_to_end_median_ms: float
     end_to_end_p95_ms: float
+    end_to_end_p99_ms: float = 0.0
+    failure_rate: float = 0.0
 
 
 class BenchmarkRunSummaryDto(CamelModel):

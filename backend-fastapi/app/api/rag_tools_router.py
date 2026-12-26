@@ -17,6 +17,7 @@ from app.api.schemas import (
 from app.auth.deps import get_current_user, get_db_dep, require_csrf
 from app.db.models import User
 from app.provider.base import ProviderError, ToolCallRequest
+from app.rag.service import RagInspectionError, RagQueryBlockedError
 
 rag_router = APIRouter(prefix="/api/rag", tags=["rag"])
 tools_router = APIRouter(prefix="/api/tools", tags=["tools"])
@@ -58,6 +59,8 @@ def ingest_rag_document(
         request.app.state.metrics.inc("rag_ingestions")
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except RagInspectionError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     return RagDocumentDto.model_validate(doc)
@@ -95,11 +98,16 @@ def search_rag_documents(
         hits = request.app.state.rag_service.search(
             db,
             user_id=user.id,
+            username=user.username,
             role=user.role,
             query=payload.query,
             top_k=payload.top_k,
             min_score=payload.min_score,
         )
+    except RagQueryBlockedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except RagInspectionError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     return [RagSearchResultDto.model_validate(asdict(h)) for h in hits]

@@ -8,11 +8,13 @@ RUN groupadd --system appgroup && useradd --system --gid appgroup --home /app ap
 
 WORKDIR /app
 
-COPY pyproject.toml alembic.ini ./
+COPY requirements.txt pyproject.toml alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 
-RUN pip install --upgrade pip && pip install . \
+RUN pip install --upgrade pip \
+    && pip install -r requirements.txt \
+    && pip install --no-deps . \
     && chown -R appuser:appgroup /app
 
 USER appuser

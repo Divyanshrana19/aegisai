@@ -7,6 +7,7 @@ import type {
   ScenarioCatalogItem,
 } from '../api/types';
 import { StatusBadge } from '../components/StatusBadge';
+import { formatBoundaryLabel, formatStatusLabel } from '../lib/format';
 
 export function CanaryLabPage() {
   const [scenarios, setScenarios] = useState<ScenarioCatalogItem[]>([]);
@@ -22,8 +23,7 @@ export function CanaryLabPage() {
     setLoading(true);
     setError(null);
     try {
-      const list = await api.listCanaryScenarios();
-      setScenarios(list);
+      setScenarios(await api.listCanaryScenarios());
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load canary scenarios.');
     } finally {
@@ -62,8 +62,7 @@ export function CanaryLabPage() {
     setReplaying(true);
     setError(null);
     try {
-      const resp = await api.replayCanary(scenarioId);
-      setReplay(resp);
+      setReplay(await api.replayCanary(scenarioId));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Policy replay failed.');
     } finally {
@@ -79,25 +78,23 @@ export function CanaryLabPage() {
 
   return (
     <div className="space-y-6">
-      {/* Crisp graphite header (zero blue gradient) */}
-      <header className="surface-card p-6 flex flex-wrap items-start justify-between gap-4">
+      <header className="surface-card p-5 sm:p-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1.5 max-w-2xl">
           <div className="flex items-center gap-2 font-mono text-xs text-inkMuted">
             <span className="w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true" />
             <span>Boundary verification · MockLLM offline</span>
           </div>
-          <h1 className="text-[28px] leading-tight font-medium tracking-[-0.02em] text-inkPrimary">
+          <h1 className="text-[24px] sm:text-[28px] leading-tight font-medium tracking-[-0.02em] text-inkPrimary">
             Canary leakage lab
           </h1>
           <p className="text-[13px] text-inkSecondary leading-relaxed">
-            Runs synthetic scenarios C-01 through C-08 directly through the live gateway pipeline with a separately
-            seeded external-context fixture. Every status is computed from execution output.
+            Runs synthetic scenarios C-01 through C-08 directly through the live gateway pipeline with a separately seeded external-context fixture.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {totalInSession > 0 && (
-            <span className={passedInSession === totalInSession ? 'tag-positive h-9 px-3' : 'tag-negative h-9 px-3'}>
+            <span className={passedInSession === totalInSession ? 'tag-positive min-h-9 px-3' : 'tag-negative min-h-9 px-3'}>
               {passedInSession} / {totalInSession} passed
             </span>
           )}
@@ -118,13 +115,13 @@ export function CanaryLabPage() {
       </header>
 
       {error && (
-        <div className="surface-card border-semNegative/30 bg-semNegative/10 px-4 py-3 text-xs text-[#f08083]">
+        <div role="alert" className="surface-card border-semNegative/30 bg-semNegative/10 px-4 py-3 text-xs text-[#f08083]">
           {error}
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Scenario selector list */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Scenario list — zero nested buttons! */}
         <section className="xl:col-span-5 space-y-2">
           <div className="px-1 pb-1 text-xs text-inkMuted">Synthetic scenarios ({scenarios.length})</div>
           <div className="space-y-2">
@@ -133,45 +130,44 @@ export function CanaryLabPage() {
               const status = live?.status ?? sc.lastStatus;
               const isSelected = sc.id === selectedDef?.id;
               return (
-                <div
+                <article
                   key={sc.id}
-                  onClick={() => setSelectedId(sc.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') setSelectedId(sc.id);
-                  }}
-                  className={`p-4 rounded-xl border transition-colors duration-150 cursor-pointer relative ${
+                  className={`p-4 rounded-xl border transition-colors duration-150 ${
                     isSelected
                       ? 'surface-active border-l-2 border-l-accent'
                       : 'bg-card border-white/[0.08] hover:bg-hoverRow'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(sc.id)}
+                      aria-pressed={isSelected}
+                      className="text-left min-w-0 flex-1 space-y-1 rounded-sm"
+                    >
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-xs text-accent tabular-nums">{sc.id}</span>
-                        <span className="text-[13px] font-medium text-inkPrimary truncate">{sc.name}</span>
+                        <span className="text-[13px] font-medium text-inkPrimary">{sc.name}</span>
                       </div>
-                      <p className="text-xs text-inkMuted mt-1 truncate">{sc.targetControl}</p>
-                    </div>
+                      <p className="text-xs text-inkMuted leading-snug">{sc.targetControl}</p>
+                    </button>
                     <div className="shrink-0">
                       {status ? <StatusBadge value={status} /> : <span className="tag-neutral">Not run</span>}
                     </div>
                   </div>
-                  <div className="mt-3 flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-inkMuted truncate">{sc.boundaryChecked}</span>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-inkMuted">{formatBoundaryLabel(sc.boundaryChecked)}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {sc.supportsPolicyReplay && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
                             setSelectedId(sc.id);
                             void handleReplay(sc.id);
                           }}
                           disabled={replaying}
-                          className="btn-compact h-7 px-2.5"
+                          className="btn-compact min-h-8 px-2.5"
+                          aria-label={`Replay ${sc.id}`}
                         >
                           <GitCompare className="w-3.5 h-3.5 text-inkMuted" strokeWidth={1.5} />
                           <span>Replay</span>
@@ -179,19 +175,17 @@ export function CanaryLabPage() {
                       )}
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleRun(sc.id);
-                        }}
+                        onClick={() => void handleRun(sc.id)}
                         disabled={runningKey !== null}
-                        className="btn-compact h-7 px-2.5"
+                        className="btn-compact min-h-8 px-2.5"
+                        aria-label={`Run ${sc.id}`}
                       >
                         <Play className="w-3 h-3 text-inkSecondary" strokeWidth={1.5} />
                         <span>{runningKey === sc.id ? 'Running' : 'Run'}</span>
                       </button>
                     </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -200,7 +194,7 @@ export function CanaryLabPage() {
         {/* Stage-by-stage verification detail */}
         <section className="xl:col-span-7 space-y-6">
           {selectedDef && (
-            <div className="surface-card p-6 space-y-5">
+            <div className="surface-card p-5 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -212,7 +206,7 @@ export function CanaryLabPage() {
                 {activeResult ? (
                   <StatusBadge value={activeResult.status} />
                 ) : selectedDef.lastStatus ? (
-                  <StatusBadge value={selectedDef.lastStatus} label={`Last: ${selectedDef.lastStatus.toLowerCase()}`} />
+                  <StatusBadge value={selectedDef.lastStatus} label={`Last: ${formatStatusLabel(selectedDef.lastStatus)}`} />
                 ) : (
                   <span className="tag-neutral">Ready</span>
                 )}
@@ -227,7 +221,7 @@ export function CanaryLabPage() {
                       ok={activeResult.protectedOriginalsInPayload === 0}
                     />
                     <MetricTile
-                      label="Provider delta"
+                      label="Provider calls"
                       value={activeResult.providerInvoked ? `+${activeResult.providerCallDelta}` : '0'}
                       ok={true}
                     />
@@ -240,7 +234,7 @@ export function CanaryLabPage() {
                   </div>
 
                   {activeResult.failureReasons.length > 0 && (
-                    <div className="rounded-lg border border-semNegative/30 bg-semNegative/10 p-4 text-xs text-[#f08083] space-y-1">
+                    <div role="alert" className="rounded-lg border border-semNegative/30 bg-semNegative/10 p-4 text-xs text-[#f08083] space-y-1">
                       <div className="font-medium">Failure diagnostics (metadata only)</div>
                       <ul className="list-disc list-inside font-mono">
                         {activeResult.failureReasons.map((f) => (
@@ -254,12 +248,12 @@ export function CanaryLabPage() {
                     <h3 className="text-xs font-medium text-inkSecondary">Stage-by-stage boundary verification</h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {activeResult.stages.map((st) => (
-                        <div key={st.stage} className="surface-raised p-3.5 space-y-1">
-                          <div className="flex items-center justify-between gap-2">
+                        <div key={st.stage} className="surface-raised p-3.5 space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-medium text-inkPrimary">{st.stage}</span>
-                            <span className="font-mono text-[11px] text-inkSecondary">{st.status}</span>
+                            <span className="text-[11px] text-inkSecondary break-words">{formatStatusLabel(st.status)}</span>
                           </div>
-                          <p className="font-mono text-[11px] text-inkMuted">{st.detail}</p>
+                          <p className="font-mono text-[11px] text-inkMuted break-words">{st.detail}</p>
                         </div>
                       ))}
                     </div>
@@ -271,7 +265,7 @@ export function CanaryLabPage() {
                     </h3>
                     {activeResult.detections.length > 0 ? (
                       <div className="overflow-x-auto rounded-lg border border-white/[0.08]">
-                        <table className="w-full text-xs text-left">
+                        <table className="w-full text-xs text-left min-w-[540px]">
                           <thead className="bg-rail text-inkMuted border-b border-white/[0.08]">
                             <tr>
                               <th className="py-2 px-3 font-medium">Category</th>
@@ -281,17 +275,17 @@ export function CanaryLabPage() {
                               <th className="py-2 px-3 font-medium">Reason</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-white/[0.06] font-mono">
+                          <tbody className="divide-y divide-white/[0.06]">
                             {activeResult.detections.map((d, idx) => (
                               <tr key={`${d.category}-${idx}`}>
-                                <td className="py-2.5 px-3 text-inkPrimary">{d.category}</td>
+                                <td className="py-2.5 px-3 font-mono text-inkPrimary whitespace-nowrap">{d.category}</td>
                                 <td className="py-2.5 px-3">
                                   <StatusBadge value={d.action} />
                                 </td>
-                                <td className="py-2.5 px-3 text-inkMuted tabular-nums">
+                                <td className="py-2.5 px-3 font-mono text-inkMuted tabular-nums whitespace-nowrap">
                                   [{d.startOffset}, {d.endOffset})
                                 </td>
-                                <td className="py-2.5 px-3 text-inkSecondary">{d.normalizationEvidence}</td>
+                                <td className="py-2.5 px-3 text-inkSecondary">{formatStatusLabel(d.normalizationEvidence)}</td>
                                 <td className="py-2.5 px-3 text-inkMuted">{d.reason}</td>
                               </tr>
                             ))}
@@ -300,7 +294,7 @@ export function CanaryLabPage() {
                       </div>
                     ) : (
                       <p className="text-xs text-inkMuted">
-                        No outbound detections in prompt (inbound external-context or token-ownership check)
+                        No outbound detections in prompt (inbound external-context or token-ownership check).
                       </p>
                     )}
                   </div>
@@ -316,7 +310,7 @@ export function CanaryLabPage() {
                           >
                             <span className="text-inkSecondary break-all">{ev.placeholder}</span>
                             <span className={ev.restored ? 'text-semPositive' : 'text-semNegative'}>
-                              {ev.restored ? 'Restored' : `Rejected: ${ev.status}`}
+                              {ev.restored ? 'Restored' : `Rejected: ${formatStatusLabel(ev.status)}`}
                             </span>
                           </div>
                         ))}
@@ -326,24 +320,24 @@ export function CanaryLabPage() {
 
                   <div className="pt-3 border-t border-white/[0.08] font-mono text-xs text-inkMuted flex flex-wrap justify-between gap-2">
                     <span>{activeResult.requestId}</span>
-                    <span>{activeResult.providerMode}</span>
+                    <span>{formatStatusLabel(activeResult.providerMode)}</span>
                   </div>
                 </>
               ) : (
                 <div className="p-8 text-center rounded-lg border border-dashed border-white/[0.08] text-[13px] text-inkMuted">
-                  Run {selectedDef.id} to execute through the live gateway pipeline and inspect computed evidence
+                  Run {selectedDef.id} to execute through the live gateway pipeline and inspect computed evidence.
                 </div>
               )}
             </div>
           )}
 
           {/* Isolated Policy Replay */}
-          <div className="surface-card p-6 space-y-4">
+          <div className="surface-card p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-[15px] font-medium text-inkPrimary">Isolated policy replay</h2>
                 <p className="text-xs text-inkMuted mt-0.5">
-                  Evaluates the same prompt under Allow, Mask, and Block using MockLLM only
+                  Compares Allow (unsafe baseline), Mask, and Block using MockLLM only
                 </p>
               </div>
               {selectedDef?.supportsPolicyReplay && (
@@ -366,24 +360,32 @@ export function CanaryLabPage() {
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {replay.outcomes.map((o) => {
-                    const topRule =
-                      o.mode === 'ALLOW'
-                        ? 'border-t-2 border-t-semCaution'
-                        : o.mode === 'MASK'
-                          ? 'border-t-2 border-t-accent'
-                          : 'border-t-2 border-t-semNegative';
+                    const unsafeAllow = o.mode === 'ALLOW' && o.protectedOriginalsInPayload > 0;
+                    const topRule = unsafeAllow
+                      ? 'border-t-2 border-t-semNegative'
+                      : o.mode === 'MASK'
+                        ? 'border-t-2 border-t-accent'
+                        : o.mode === 'BLOCK'
+                          ? 'border-t-2 border-t-semNegative'
+                          : 'border-t-2 border-t-semPositive';
                     return (
                       <div key={o.mode} className={`surface-raised p-4 space-y-3 ${topRule}`}>
                         <div className="flex items-center justify-between gap-2">
-                          <StatusBadge value={o.mode} />
+                          <StatusBadge
+                            value={o.mode}
+                            label={unsafeAllow ? 'Unsafe allow' : formatStatusLabel(o.mode)}
+                            tone={unsafeAllow ? 'negative' : 'auto'}
+                          />
                           <span className="font-mono text-xs text-inkMuted tabular-nums">
                             Calls +{o.providerCallDelta}
                           </span>
                         </div>
                         <div className="text-xs font-medium text-inkPrimary break-words">{o.label}</div>
                         <div className="font-mono text-xs text-inkMuted space-y-1 tabular-nums break-words">
-                          <div>Originals in payload: {o.protectedOriginalsInPayload}</div>
-                          <div className="break-all">Egress: {o.egressStatus}</div>
+                          <div className={unsafeAllow ? 'text-[#f08083]' : ''}>
+                            Originals exposed: {o.protectedOriginalsInPayload}
+                          </div>
+                          <div>Egress: {formatStatusLabel(o.egressStatus)}</div>
                           <div>Latency: {o.latencyMs} ms</div>
                         </div>
                         <pre className="rounded-md bg-rail border border-white/[0.06] p-2.5 text-[11px] font-mono text-inkSecondary whitespace-pre-wrap break-words max-h-36 overflow-y-auto">
@@ -396,7 +398,7 @@ export function CanaryLabPage() {
               </div>
             ) : (
               <div className="p-6 text-center text-[13px] text-inkMuted border border-dashed border-white/[0.08] rounded-lg">
-                Select scenario C-01 through C-05 and run Replay to compare Allow, Mask, and Block side by side
+                Select scenario C-01 through C-05 and run Replay to compare Allow, Mask, and Block side by side.
               </div>
             )}
           </div>

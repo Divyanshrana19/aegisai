@@ -27,7 +27,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid rgba(91, 147, 230, 0.65);
+    outline: 2px solid rgba(91, 147, 230, 0.8);
     outline-offset: 2px;
   }
 
@@ -47,10 +47,21 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @keyframes pageEnter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -59,7 +70,7 @@
 }
 
 .page-enter {
-  animation: pageEnter 320ms var(--ease-ui) both;
+  animation: pageEnter 220ms var(--ease-ui) both;
 }
 
 .surface-card {
@@ -77,23 +88,23 @@
 .surface-active {
   background-color: #232325;
   border: 1px solid var(--hairline-strong);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .btn-primary {
-  @apply inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg bg-inkPrimary text-rail font-medium text-[13px] transition-colors duration-150 hover:bg-white active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
+  @apply inline-flex items-center justify-center gap-2 min-h-9 px-4 rounded-lg bg-inkPrimary text-rail font-medium text-[13px] transition-colors duration-150 hover:bg-white active:scale-[0.99] disabled:bg-raised disabled:text-inkMuted disabled:border disabled:border-white/[0.08] disabled:cursor-not-allowed;
 }
 
 .btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-lg bg-raised text-inkPrimary border border-white/[0.08] font-medium text-[13px] transition-colors duration-150 hover:bg-[#2c2c2f] active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
+  @apply inline-flex items-center justify-center gap-2 min-h-9 px-3.5 rounded-lg bg-raised text-inkPrimary border border-white/[0.08] font-medium text-[13px] transition-colors duration-150 hover:bg-[#2c2c2f] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed;
 }
 
 .btn-compact {
-  @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-raised text-inkPrimary border border-white/[0.08] font-medium text-xs transition-colors duration-150 hover:bg-[#2c2c2f] active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
+  @apply inline-flex items-center justify-center gap-1.5 min-h-8 px-3 rounded-lg bg-raised text-inkPrimary border border-white/[0.08] font-medium text-xs transition-colors duration-150 hover:bg-[#2c2c2f] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed;
 }
 
 .btn-danger-compact {
-  @apply inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg bg-transparent text-[#f08083] border border-[#e5484d]/30 font-medium text-xs transition-colors duration-150 hover:bg-[#e5484d]/10 active:scale-[0.98];
+  @apply inline-flex items-center justify-center gap-1.5 min-h-8 px-2.5 rounded-lg bg-transparent text-[#f08083] border border-[#e5484d]/30 font-medium text-xs transition-colors duration-150 hover:bg-[#e5484d]/10 active:scale-[0.99] disabled:opacity-50;
 }
 
 .field-input {
@@ -101,21 +112,26 @@
 }
 
 .tag-positive {
-  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[#4cc38a]/10 text-[#6dd4a1] border border-[#4cc38a]/20;
+  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[#4cc38a]/10 text-[#6dd4a1] border border-[#4cc38a]/25 whitespace-nowrap;
 }
 
 .tag-caution {
-  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[#d9a043]/10 text-[#e6b968] border border-[#d9a043]/20;
+  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[#d9a043]/10 text-[#e6b968] border border-[#d9a043]/25 whitespace-nowrap;
 }
 
 .tag-negative {
-  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[#e5484d]/10 text-[#f08083] border border-[#e5484d]/20;
+  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[#e5484d]/10 text-[#f08083] border border-[#e5484d]/25 whitespace-nowrap;
 }
 
 .tag-neutral {
-  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-white/[0.04] text-inkSecondary border border-white/[0.08];
+  @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-white/[0.04] text-inkSecondary border border-white/[0.08] whitespace-nowrap;
 }
 
-.keycap {
-  @apply inline-flex items-center px-1.5 py-0.5 rounded-md font-mono text-[11px] text-inkSecondary bg-rail border border-white/[0.08];
+@media (max-width: 1023px) {
+  .btn-primary,
+  .btn-secondary,
+  .btn-compact,
+  .btn-danger-compact {
+    min-height: 40px;
+  }
 }

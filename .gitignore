@@ -40,11 +40,15 @@ frontend/node_modules/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo
 playwright-report/
+frontend/playwright-report/
 test-results/
+frontend/test-results/
 coverage/
 
-# Legacy Java / Maven artifacts
-backend/target/
+# Local DB backups (never commit)
+.local-backups/
+
+# Compiled JVM artifacts (never commit)
 *.jar
 *.class
 

@@ -51,18 +51,8 @@ def chat(
     if settings.environment == "production" and fixture_mode is not FixtureMode.NORMAL:
         fixture_mode = FixtureMode.NORMAL
 
-    rag_chunks = ()
-    if payload.use_rag:
-        request.app.state.metrics.inc("rag_queries")
-        found = request.app.state.rag_service.search(
-            db,
-            user_id=user.id,
-            role=user.role,
-            query=payload.prompt,
-            top_k=payload.rag_top_k,
-        )
-        rag_chunks = tuple(found)
-
+    # RAG retrieval runs strictly inside GatewayOrchestrator AFTER detection, policy evaluation,
+    # BLOCK short-circuit, and sanitization so no raw query ever reaches an embedding provider.
     res = request.app.state.orchestrator.process_prompt(
         db=db,
         user_id=user.id,
@@ -73,7 +63,8 @@ def chat(
             provider_name=payload.provider,
             model_override=payload.model,
             fixture_mode=fixture_mode,
-            rag_chunks=rag_chunks,
+            use_rag=payload.use_rag,
+            rag_top_k=payload.rag_top_k,
             enable_governed_tools=payload.enable_governed_tools,
         ),
     )

@@ -72,6 +72,28 @@ class GeminiProvider:
         else:
             contents.append({"role": "user", "parts": [{"text": request.sanitized_prompt}]})
 
+        for rnd in request.tool_history:
+            contents.append(
+                {
+                    "role": "model",
+                    "parts": [
+                        {"functionCall": {"name": tc.name, "args": tc.arguments}}
+                        for tc in rnd.tool_calls
+                    ],
+                }
+            )
+            fr_parts: list[dict[str, Any]] = []
+            for res in rnd.results:
+                try:
+                    parsed = json.loads(res.content_json)
+                    response_obj = parsed if isinstance(parsed, dict) else {"result": parsed}
+                except ValueError:
+                    response_obj = {"error": "INVALID_TOOL_JSON"}
+                fr_parts.append(
+                    {"functionResponse": {"name": res.name, "response": response_obj}}
+                )
+            contents.append({"role": "user", "parts": fr_parts})
+
         payload: dict[str, Any] = {
             "contents": contents,
             "generationConfig": {

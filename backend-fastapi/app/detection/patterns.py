@@ -53,7 +53,7 @@ _IFSC_SPACED = re.compile(r"(?<![A-Za-z0-9])([A-Z]{4}[ -]?0[ -]?[A-Z0-9]{6})(?![
 _IFSC_NAIVE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{4}\d[A-Z0-9]{6})(?![A-Za-z0-9])", re.IGNORECASE)
 
 _UPI_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9][A-Za-z0-9._-]{1,63}@[A-Za-z][A-Za-z0-9]{1,31})(?![A-Za-z0-9.])"
+    r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9][A-Za-z0-9._-]{1,63}@[A-Za-z][A-Za-z0-9]{1,31})(?![A-Za-z0-9]|\.[A-Za-z0-9])"
 )
 _KNOWN_UPI_HANDLES = frozenset({
     "upi", "ybl", "ibl", "axl", "okaxis", "okhdfcbank", "okicici", "oksbi",

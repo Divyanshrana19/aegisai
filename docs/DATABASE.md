@@ -18,4 +18,4 @@ alembic upgrade head
 alembic current
 alembic downgrade -1   # test on disposable DB only
 ```
-Scale-up note: replacing `rag_chunks.embedding_json` with `pgvector` (`VECTOR(1536)`) is recommended when document volume exceeds single-node in-Python cosine scans.
+Scale-up note: the default `postgres:15-alpine` image does **not** ship `pgvector` (only `citext` and `pg_trgm`). Replacing `rag_chunks.embedding_json` with `pgvector` (`VECTOR(1536)`) requires switching to a `pgvector`-enabled PostgreSQL image when document volume exceeds single-node in-Python cosine scans.
