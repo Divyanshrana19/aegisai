@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     max_body_bytes: int = Field(default=3145728, ge=1024, le=10485760)  # 3 MB accommodates base64 2 MB PDF
     max_prompt_chars: int = Field(default=8000, ge=100, le=32000)
     max_response_chars: int = Field(default=16000, ge=256, le=64000)
+    max_tool_rounds: int = Field(default=2, ge=1, le=4)
 
     # Rate limiting (single-instance in-memory store; Redis required for multi-instance)
     rate_limit_enabled: bool = True

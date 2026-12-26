@@ -57,7 +57,7 @@ describe('Protectial UI component tests', () => {
 
     expect(screen.getByText(/Argon2id/i)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Username/i), { target: { value: 'employee' } });
-    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'wrong-pass' } });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'wrong-pass' } });
     fireEvent.click(screen.getByRole('button', { name: /Sign in/i }));
 
     await waitFor(() => {
@@ -109,7 +109,8 @@ describe('Protectial UI component tests', () => {
 
     await waitFor(() => {
       expect(screen.getByText('req-mask-1')).toBeInTheDocument();
-      expect(screen.getByText('Egress EGRESS_VERIFIED_CLEAN')).toBeInTheDocument();
+      expect(screen.getByText('Verified clean')).toBeInTheDocument();
+      expect(screen.getByText('Request pipeline')).toBeInTheDocument();
       expect(screen.getByText(/CATEGORY_POLICY_EMAIL_MASK/)).toBeInTheDocument();
     });
   });

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feature/**"]
+    branches: ["main", "feature/**", "hardening/**"]
   pull_request:
     branches: ["main"]
 
@@ -21,15 +21,16 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Install dependencies
+      - name: Install locked dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -r requirements-lock.txt
+          python -m pip install --no-deps -e .
       - name: Ruff lint
         run: python -m ruff check app tests
       - name: Mypy typecheck
         run: python -m mypy app
-      - name: Pytest suite (unit, contract, security, RAG, concurrency)
+      - name: Pytest suite (unit, security regressions, RAG, tools, eval, benchmark)
         run: python -m pytest -v
       - name: Dependency vulnerability scan
         run: python -m pip_audit
@@ -62,19 +63,42 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Install dependencies
-        run: python -m pip install -e ".[dev]"
+      - name: Install locked dependencies
+        run: |
+          python -m pip install -r requirements-lock.txt
+          python -m pip install --no-deps -e .
       - name: Verify Alembic upgrade -> downgrade -> upgrade on PostgreSQL
         run: |
           python -m alembic upgrade head
           python -m alembic downgrade base
           python -m alembic upgrade head
-      - name: Seed and verify PostgreSQL queries
+      - name: Seed and verify PostgreSQL persistence (policies, RAG, audit, auth)
         run: |
-          python -c "from app.core.config import get_settings; from app.db.session import build_engine, build_sessionmaker; from app.db.seed import seed_policies_and_terms; eng=build_engine(get_settings().resolved_database_url()); SF=build_sessionmaker(eng); db=SF(); print(seed_policies_and_terms(db)); db.close(); eng.dispose()"
+          python -c "
+          import secrets
+          from app.core.config import get_settings
+          from app.core.enums import DocumentVisibility, Role
+          from app.db.session import build_engine, build_sessionmaker
+          from app.db.seed import seed_policies_and_terms
+          from app.auth.bootstrap import upsert_user
+          from app.db.models import RagDocument, RagChunk
+          eng = build_engine(get_settings().resolved_database_url())
+          SF = build_sessionmaker(eng)
+          with SF() as db:
+              print('SEEDED', seed_policies_and_terms(db))
+          status, uid = upsert_user('ci_smoke_admin', 'CI Smoke Admin', Role.SECURITY_ADMIN, secrets.token_urlsafe(24))
+          with SF() as db:
+              doc = RagDocument(owner_user_id=uid, title='CI Doc', source_name='ci.md', doc_type='MD', visibility=DocumentVisibility.ORG.value, content_sha256='a'*64, embedding_provider='LOCAL_HASH', chunk_count=1, byte_size=12)
+              db.add(doc); db.flush()
+              db.add(RagChunk(document_id=doc.id, chunk_index=0, char_start=0, char_end=12, sanitized_text='ci test text', embedding_json='[0.0]'))
+              db.commit()
+              db.delete(doc); db.commit()
+          eng.dispose()
+          print('PG_INTEGRATION_OK', status)
+          "
 
   frontend:
-    name: Frontend (React / Vitest / Build / Audit)
+    name: Frontend (React / Typecheck / Vitest / Build / Audit)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -90,9 +114,89 @@ jobs:
         run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Component tests
+      - name: Vitest unit and component tests (excludes e2e/)
         run: npm test
       - name: Production build
         run: npm run build
       - name: Runtime dependency audit
         run: npm audit --omit=dev --audit-level=high
+      - name: Full dependency advisory report (informational; no force upgrades)
+        run: npm audit || true
+
+  playwright-e2e:
+    name: Playwright Browser E2E (Disposable Stack)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: aegisai_e2e
+          POSTGRES_USER: aegisai_e2e
+          POSTGRES_PASSWORD: e2e_disposable_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U aegisai_e2e -d aegisai_e2e"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      AEGIS_ENVIRONMENT: test
+      AEGIS_DATABASE_URL: postgresql+psycopg://aegisai_e2e:e2e_disposable_password@127.0.0.1:5432/aegisai_e2e
+      AEGIS_COOKIE_SECURE: "false"
+      AEGIS_ALLOWED_ORIGINS: "http://127.0.0.1:5173,http://localhost:5173"
+      E2E_BASE_URL: "http://127.0.0.1:5173"
+      E2E_ADMIN_USER: "e2e_admin"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend locked dependencies
+        working-directory: backend-fastapi
+        run: |
+          python -m pip install -r requirements-lock.txt
+          python -m pip install --no-deps -e .
+      - name: Install frontend dependencies & Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Migrate DB & bootstrap disposable test admin (masked random password)
+        working-directory: backend-fastapi
+        run: |
+          python -m alembic upgrade head
+          E2E_PW="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$E2E_PW"
+          echo "E2E_ADMIN_PASSWORD=$E2E_PW" >> "$GITHUB_ENV"
+          export E2E_BOOTSTRAP_PW="$E2E_PW"
+          python -m app.auth.bootstrap --username e2e_admin --role SECURITY_ADMIN --display-name "E2E Admin" --password-env E2E_BOOTSTRAP_PW
+      - name: Start disposable backend & frontend preview, run Playwright E2E
+        run: |
+          (cd backend-fastapi && uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 > /tmp/e2e-backend.log 2>&1) &
+          BE_PID=$!
+          (cd frontend && npx vite --host 127.0.0.1 --port 5173 --strictPort > /tmp/e2e-frontend.log 2>&1) &
+          FE_PID=$!
+          trap "kill $BE_PID $FE_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health/ready >/dev/null && curl -sf http://127.0.0.1:5173/ >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          cd frontend && npm run test:e2e
+      - name: Upload Playwright screenshots/traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          retention-days: 7

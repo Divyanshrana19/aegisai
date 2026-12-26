@@ -44,6 +44,7 @@ from app.rag.embeddings import (
 )
 from app.rag.service import RagService
 from app.security.guards import EgressGuard, ResponseGuard
+from app.security.outbound import OutboundSanitizer
 from app.tokenization.vault import TokenVault
 from app.tools.registry import GovernedToolRegistry
 
@@ -86,6 +87,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     token_vault = TokenVault(vault_key, key_source=vault_source, ttl_seconds=settings.vault_ttl_seconds)
     egress_guard = EgressGuard(detection_engine, policy_engine)
     response_guard = ResponseGuard(detection_engine, policy_engine)
+    outbound_sanitizer = OutboundSanitizer(detection_engine, policy_engine, egress_guard)
 
     mock_provider = MockLlmProvider()
     gemini_provider = GeminiProvider(
@@ -112,20 +114,23 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         explicit_fallback=settings.fallback_provider or None,
     )
 
-    tool_registry = GovernedToolRegistry(detection_engine, policy_engine, policy_service)
+    audit_service = AuditService()
+    hmac_service = AuditHmacService(hmac_key, key_source=hmac_source)
+    tool_registry = GovernedToolRegistry(detection_engine, policy_engine, policy_service, outbound_sanitizer)
     rag_service = RagService(
         detection_engine=detection_engine,
         policy_engine=policy_engine,
         policy_service=policy_service,
         embedding_provider=_build_embedding_provider(settings),
+        outbound_sanitizer=outbound_sanitizer,
+        audit_service=audit_service,
+        hmac_service=hmac_service,
         max_file_bytes=settings.rag_max_file_bytes,
         max_pdf_pages=settings.rag_max_pdf_pages,
         max_extracted_chars=settings.rag_max_extracted_chars,
         chunk_size=settings.rag_chunk_size,
         chunk_overlap=settings.rag_chunk_overlap,
     )
-    audit_service = AuditService()
-    hmac_service = AuditHmacService(hmac_key, key_source=hmac_source)
     orchestrator = GatewayOrchestrator(
         detection_engine=detection_engine,
         policy_engine=policy_engine,
@@ -138,8 +143,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         hmac_service=hmac_service,
         max_prompt_chars=settings.max_prompt_chars,
         max_response_chars=settings.max_response_chars,
+        max_tool_rounds=settings.max_tool_rounds,
         provider_registry=provider_registry,
         tool_registry=tool_registry,
+        rag_service=rag_service,
+        outbound_sanitizer=outbound_sanitizer,
         metrics=metrics,
     )
     canary_service = CanaryService(orchestrator, policy_service, mock_provider)

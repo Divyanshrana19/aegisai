@@ -85,7 +85,16 @@ class MockLlmProvider:
         prompt = request.sanitized_prompt or ""
         fm = request.fixture_mode
         tool_calls: tuple[ToolCallRequest, ...] = ()
-        if fm is FixtureMode.NORMAL:
+        if request.tool_history:
+            summaries = []
+            for rnd in request.tool_history:
+                for tr in rnd.results:
+                    summaries.append(f"{tr.name}={tr.content_json[:180]}")
+            body = (
+                "[MockLLM] Completed governed tool round with sanitized results: "
+                + "; ".join(summaries)
+            )
+        elif fm is FixtureMode.NORMAL:
             body = _deterministic_normal_response(prompt)
         elif fm is FixtureMode.EXTERNAL_CONTEXT_AADHAAR_LEAK:
             body = (

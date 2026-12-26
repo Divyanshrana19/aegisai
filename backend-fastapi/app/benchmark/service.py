@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import time
 from datetime import UTC, datetime
 
 from sqlalchemy import desc, select
@@ -20,11 +19,13 @@ from app.core.enums import PolicyAction
 from app.db.models import BenchmarkRun
 from app.detection.engine import DetectionEngine
 from app.detection.models import DetectionConfig
+from app.gateway.orchestrator import GatewayExecutionOptions, GatewayOrchestrator
 from app.policy.engine import PolicyEngine
-from app.policy.models import PolicyDecision, PolicyRuleSnapshot
-from app.provider.base import ProviderRequest
+from app.policy.models import PolicyRuleSnapshot
+from app.policy.service import PolicyService
 from app.provider.mock_llm import MockLlmProvider
-from app.security.guards import ResponseGuard
+from app.security.guards import EgressGuard, ResponseGuard
+from app.security.outbound import OutboundSanitizer
 from app.tokenization.vault import TokenVault
 
 WARMUP_CASES = 100
@@ -38,18 +39,20 @@ _CONFIGURATIONS: list[tuple[str, DetectionConfig]] = [
 ]
 
 _LATENCY_NOTE = (
-    f"Sequential warmed Python timings ({TIMED_ITERATIONS} timed passes for detector-only; "
-    "1 full in-process gateway pass). Excludes database audit writes and frontend rendering."
+    "Full in-process GatewayOrchestrator path with instrumented MockLlmProvider (no DB audit writes "
+    "during timing). Detector, pre-provider gateway, provider, and end-to-end timings reported separately "
+    "(p50/p95/p99)."
 )
 _LIMITATIONS_NOTE = (
     "Controlled 1,000-case synthetic evaluation. Does NOT establish performance on all real "
     "enterprise traffic, unseen obfuscations, arbitrary free-text PERSON names, or external live "
-    "AI models. A 0.0% measured leakage rate applies only to the tested synthetic cases and configuration."
+    "AI models. BLOCK and leakage metrics reflect the actual instrumented provider call count and "
+    "exact serialized outbound payload emitted by EgressGuard."
 )
 
 
 class BenchmarkService:
-    """Sequential fixed-seed 4-configuration evaluator storing metadata only."""
+    """Full-path fixed-seed 4-configuration evaluator using instrumented GatewayOrchestrator."""
 
     def __init__(
         self,
@@ -60,6 +63,9 @@ class BenchmarkService:
         self._detection_engine = detection_engine
         self._policy_engine = policy_engine
         self._response_guard = response_guard
+        self._egress_guard = EgressGuard(detection_engine, policy_engine)
+        self._sanitizer = OutboundSanitizer(detection_engine, policy_engine, self._egress_guard)
+        self._policy_service = PolicyService()
 
     def run_and_persist(self, db: Session, seed: int) -> dict[str, object]:
         cases = generate_benchmark_cases(seed)
@@ -77,7 +83,17 @@ class BenchmarkService:
         for cfg_name, det_cfg in _CONFIGURATIONS:
             vault = TokenVault(os.urandom(32), key_source="BENCHMARK_EPHEMERAL", ttl_seconds=300)
             provider = MockLlmProvider()
-            metrics, case_meta = self._evaluate_configuration(cfg_name, det_cfg, cases, baseline, vault, provider)
+            orch = GatewayOrchestrator(
+                detection_engine=self._detection_engine,
+                policy_engine=self._policy_engine,
+                policy_service=self._policy_service,
+                default_vault=vault,
+                egress_guard=self._egress_guard,
+                response_guard=self._response_guard,
+                ai_provider=provider,
+                outbound_sanitizer=self._sanitizer,
+            )
+            metrics, case_meta = self._evaluate_configuration(cfg_name, det_cfg, cases, baseline, orch, vault, provider)
             all_metrics.append(metrics)
 
             row = BenchmarkRun(
@@ -147,7 +163,9 @@ class BenchmarkService:
             "clean_fp_rate,clean_fp_cases,clean_cases_total,clean_fp_entities,"
             "policy_decision_accuracy,outbound_mask_leak_rate,outbound_mask_leaks,outbound_mask_total,"
             "block_cases_total,block_zero_provider_calls,response_interception_rate,"
-            "detector_median_ms,detector_p95_ms,gateway_median_ms,gateway_p95_ms,e2e_median_ms,e2e_p95_ms"
+            "detector_median_ms,detector_p95_ms,detector_p99_ms,"
+            "gateway_median_ms,gateway_p95_ms,gateway_p99_ms,"
+            "provider_median_ms,e2e_median_ms,e2e_p95_ms,e2e_p99_ms,failure_rate"
         ]
         for entity in latest:
             m = json.loads(entity.metric_summary_json)
@@ -174,10 +192,15 @@ class BenchmarkService:
                         f"{m['responseInterceptionRate']:.4f}",
                         f"{m['detectorMedianMs']:.4f}",
                         f"{m['detectorP95Ms']:.4f}",
+                        f"{m.get('detectorP99Ms', 0.0):.4f}",
                         f"{m['gatewayMedianMs']:.4f}",
                         f"{m['gatewayP95Ms']:.4f}",
+                        f"{m.get('gatewayP99Ms', 0.0):.4f}",
+                        f"{m.get('providerMedianMs', 0.0):.4f}",
                         f"{m['endToEndMedianMs']:.4f}",
                         f"{m['endToEndP95Ms']:.4f}",
+                        f"{m.get('endToEndP99Ms', 0.0):.4f}",
+                        f"{m.get('failureRate', 0.0):.4f}",
                     ]
                 )
             )
@@ -189,6 +212,7 @@ class BenchmarkService:
         det_cfg: DetectionConfig,
         cases: list[BenchmarkCase],
         snapshot: PolicyRuleSnapshot,
+        orchestrator: GatewayOrchestrator,
         vault: TokenVault,
         provider: MockLlmProvider,
     ) -> tuple[dict[str, object], list[dict[str, object]]]:
@@ -198,31 +222,54 @@ class BenchmarkService:
         mask_cases = mask_leak_values = mask_total_values = 0
         block_cases = block_zero_calls = 0
         resp_cases = resp_seeded = resp_intercepted = 0
+        error_cases = 0
 
         det_lat: list[float] = []
         gw_lat: list[float] = []
+        prov_lat: list[float] = []
         e2e_lat: list[float] = []
         case_meta: list[dict[str, object]] = []
 
         for bc in cases:
             is_resp = bc.group == "RESPONSE_SIDE_LEAK"
-            req_id = f"bench-{cfg_name}-{bc.case_id}"
-            last_det = None
-            for _ in range(TIMED_ITERATIONS):
-                last_det = self._detection_engine.detect(bc.text, det_cfg, snapshot.restricted_terms)
-                if not is_resp:
-                    det_lat.append(last_det.detector_latency_ns / 1_000_000.0)
-            assert last_det is not None
+            before_calls = provider.invocation_count
 
-            e2e_start = time.perf_counter_ns()
-            ev = self._policy_engine.evaluate(last_det.detections, snapshot)
+            res = orchestrator.process_prompt(
+                db=None,
+                user_id=0,
+                username="benchmark",
+                user_role="SECURITY_ADMIN",
+                prompt=bc.text,
+                options=GatewayExecutionOptions(
+                    policy_snapshot_override=snapshot,
+                    vault_override=vault,
+                    fixture_mode=bc.fixture_mode,
+                    persist_audit=False,
+                ),
+                detection_config_override=det_cfg,
+            )
+            call_delta = provider.invocation_count - before_calls
+            if res.verdict == "ERROR":
+                error_cases += 1
+
+            det_lat.append(res.stage_timings.detection_ms)
+            gw_lat.append(
+                res.stage_timings.detection_ms
+                + res.stage_timings.policy_ms
+                + res.stage_timings.tokenization_ms
+                + res.stage_timings.egress_ms
+            )
+            if call_delta > 0:
+                prov_lat.append(res.stage_timings.provider_ms)
+            e2e_lat.append(res.stage_timings.total_ms)
+
             c_tp = c_fp = c_fn = c_out_leaks = 0
             c_resp_ok = False
-            observed_policy = ev.overall_action.value
+            observed_policy = res.verdict
 
             if not is_resp:
                 expected_keys = {f"{es.category.value}:{es.start_offset}:{es.end_offset}" for es in bc.expected_spans}
-                predicted_keys = {f"{pd.primary_category.value}:{pd.start_offset}:{pd.end_offset}" for pd in ev.decisions}
+                predicted_keys = {f"{d.category}:{d.start_offset}:{d.end_offset}" for d in res.outbound_decisions}
                 for k in predicted_keys:
                     if k in expected_keys:
                         c_tp += 1
@@ -237,64 +284,49 @@ class BenchmarkService:
 
                 if bc.group == "CLEAN_NEGATIVE":
                     clean_total += 1
-                    if ev.decisions:
+                    if res.outbound_decisions:
                         clean_fp_cases += 1
-                        clean_fp_entities += len(ev.decisions)
+                        clean_fp_entities += len(res.outbound_decisions)
 
                 policy_total += 1
-                if ev.overall_action is bc.expected_policy:
+                if observed_policy == bc.expected_policy.value:
                     policy_matches += 1
 
-                before_calls = provider.invocation_count
-                if ev.overall_action is PolicyAction.BLOCK:
-                    if bc.expected_policy is PolicyAction.BLOCK:
-                        block_cases += 1
-                        if provider.invocation_count == before_calls:
-                            block_zero_calls += 1
-                    ms = (time.perf_counter_ns() - e2e_start) / 1_000_000.0
-                    gw_lat.append(ms)
-                    e2e_lat.append(ms)
-                else:
-                    sanitized = _tokenize_for_benchmark(bc.text, ev.decisions, req_id, vault)
-                    outbound_json = json.dumps({"requestId": req_id, "prompt": sanitized}, ensure_ascii=False, separators=(",", ":"))
-                    gw_lat.append((time.perf_counter_ns() - e2e_start) / 1_000_000.0)
-                    if bc.expected_policy is PolicyAction.MASK:
-                        mask_cases += 1
-                        for canary in bc.protected_canaries:
-                            mask_total_values += 1
-                            if canary in outbound_json:
-                                mask_leak_values += 1
-                                c_out_leaks += 1
-                    elif bc.expected_policy is PolicyAction.BLOCK:
-                        block_cases += 1
-                    vault.purge_request(req_id)
-                    e2e_lat.append((time.perf_counter_ns() - e2e_start) / 1_000_000.0)
+                if bc.expected_policy is PolicyAction.BLOCK:
+                    block_cases += 1
+                    if observed_policy == "BLOCK" and call_delta == 0:
+                        block_zero_calls += 1
+                elif bc.expected_policy is PolicyAction.MASK:
+                    mask_cases += 1
+                    # Measure leakage strictly against exact serialized outbound payload emitted by EgressGuard!
+                    outbound_payload = res.serialized_outbound_payload
+                    for canary in bc.protected_canaries:
+                        mask_total_values += 1
+                        if outbound_payload and canary in outbound_payload:
+                            mask_leak_values += 1
+                            c_out_leaks += 1
             else:
                 resp_cases += 1
-                pr = provider.generate(ProviderRequest(req_id, bc.text, bc.fixture_mode))
-                rg = self._response_guard.inspect_and_restore(pr.content, req_id, 0, snapshot, vault, 16000)
-                observed_policy = ("MASK" if rg.response_leaks_caught > 0 else "ALLOW") if rg.delivered else "BLOCK"
                 policy_total += 1
                 if observed_policy == bc.expected_policy.value:
                     policy_matches += 1
                 all_hidden = True
                 for canary in bc.response_canaries:
                     resp_seeded += 1
-                    if canary not in rg.final_response:
+                    if canary not in res.final_response:
                         resp_intercepted += 1
                     else:
                         all_hidden = False
                 c_resp_ok = all_hidden
-                ms = (time.perf_counter_ns() - e2e_start) / 1_000_000.0
-                gw_lat.append(ms)
-                e2e_lat.append(ms)
 
+            vault.purge_request(res.request_id)
             case_meta.append(
                 {
                     "caseId": bc.case_id,
                     "group": bc.group,
                     "expectedPolicy": bc.expected_policy.value,
                     "observedPolicy": observed_policy,
+                    "providerCallDelta": call_delta,
                     "tp": c_tp,
                     "fp": c_fp,
                     "fn": c_fn,
@@ -308,6 +340,7 @@ class BenchmarkService:
         f1 = 0.0 if (precision + recall) == 0.0 else (2.0 * precision * recall) / (precision + recall)
         det_lat.sort()
         gw_lat.sort()
+        prov_lat.sort()
         e2e_lat.sort()
 
         summary: dict[str, object] = {
@@ -332,32 +365,17 @@ class BenchmarkService:
             "responseInterceptionRate": _safe_div(resp_intercepted, resp_seeded),
             "detectorMedianMs": _percentile(det_lat, 0.50),
             "detectorP95Ms": _percentile(det_lat, 0.95),
+            "detectorP99Ms": _percentile(det_lat, 0.99),
             "gatewayMedianMs": _percentile(gw_lat, 0.50),
             "gatewayP95Ms": _percentile(gw_lat, 0.95),
+            "gatewayP99Ms": _percentile(gw_lat, 0.99),
+            "providerMedianMs": _percentile(prov_lat, 0.50),
             "endToEndMedianMs": _percentile(e2e_lat, 0.50),
             "endToEndP95Ms": _percentile(e2e_lat, 0.95),
+            "endToEndP99Ms": _percentile(e2e_lat, 0.99),
+            "failureRate": _safe_div(error_cases, len(cases)),
         }
         return summary, case_meta
-
-
-def _tokenize_for_benchmark(original: str, decisions: list[PolicyDecision], req_id: str, vault: TokenVault) -> str:
-    mask_list = sorted((d for d in decisions if d.action is PolicyAction.MASK), key=lambda d: d.start_offset)
-    if not mask_list:
-        return original
-    cache: dict[str, str] = {}
-    replacements: list[str] = []
-    for d in mask_list:
-        raw = original[d.start_offset : d.end_offset]
-        key = f"{d.primary_category.value}|{raw}"
-        if key not in cache:
-            ord_str = f"{d.primary_category.value}_{len(cache) + 1}"
-            cache[key] = vault.store(req_id, 0, d.primary_category, raw, ord_str).placeholder
-        replacements.append(cache[key])
-    out = original
-    for idx in range(len(mask_list) - 1, -1, -1):
-        d = mask_list[idx]
-        out = out[: d.start_offset] + replacements[idx] + out[d.end_offset :]
-    return out
 
 
 def _safe_div(num: float, den: float) -> float:

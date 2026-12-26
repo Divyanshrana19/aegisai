@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Send } from 'lucide-react';
+import { Check, Copy, Send } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { GatewayResult, ProviderStatus } from '../api/types';
+import { PrivacyPipeline } from '../components/PrivacyPipeline';
 import { StatusBadge } from '../components/StatusBadge';
+import { ToggleSwitch } from '../components/ToggleSwitch';
+import { formatMs, formatProviderLabel, formatStatusLabel } from '../lib/format';
 
 const SAMPLE_PROMPTS = [
   {
@@ -32,6 +35,7 @@ export function WorkspacePage() {
   const [result, setResult] = useState<GatewayResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -58,16 +62,27 @@ export function WorkspacePage() {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await api.sendPrompt(prompt, {
-        provider: selectedProvider,
-        useRag,
-        enableGovernedTools: enableTools,
-      });
-      setResult(res);
+      setResult(
+        await api.sendPrompt(prompt, {
+          provider: selectedProvider,
+          useRag,
+          enableGovernedTools: enableTools,
+        })
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to process prompt through gateway.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function copyText(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1600);
+    } catch {
+      // Clipboard API may be unavailable in non-HTTPS contexts
     }
   }
 
@@ -77,26 +92,32 @@ export function WorkspacePage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[28px] leading-tight font-medium tracking-[-0.02em] text-inkPrimary">AI workspace</h1>
+          <h1 className="text-[24px] sm:text-[28px] leading-tight font-medium tracking-[-0.02em] text-inkPrimary">
+            AI workspace
+          </h1>
           <p className="text-[13px] text-inkSecondary mt-1">
-            Prompts pass through outbound detection, masking, egress verification, and inbound response inspection
+            Route synthetic prompts through detection, policy, tokenization, egress inspection, and response checking
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="provider-select" className="sr-only">
+            Select AI provider
+          </label>
           <select
+            id="provider-select"
             value={selectedProvider}
             onChange={(e) => setSelectedProvider(e.target.value)}
-            className="field-input h-8 py-1 px-2.5 w-auto font-mono text-xs"
+            className="field-input h-9 py-1 px-3 w-auto text-xs"
             aria-label="Select AI provider"
           >
             {providers.length > 0 ? (
               providers.map((p) => (
                 <option key={p.id} value={p.id} disabled={!p.configured}>
-                  {p.id} ({p.isMock ? 'Mock · Offline' : p.configured ? 'Live' : 'Unconfigured'})
+                  {formatProviderLabel(p.id, p.isMock, p.configured)}
                 </option>
               ))
             ) : (
-              <option value="MOCK_LLM">MOCK_LLM (Mock · Offline)</option>
+              <option value="MOCK_LLM">MockLLM (offline mock)</option>
             )}
           </select>
           <span className="font-mono text-xs text-inkMuted flex items-center gap-1.5">
@@ -111,45 +132,49 @@ export function WorkspacePage() {
         </div>
       </header>
 
-      <section className="surface-card p-6 space-y-4">
+      <section className="surface-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sample prompts">
             <span className="text-xs text-inkMuted mr-1">Samples</span>
-            {SAMPLE_PROMPTS.map((sample) => (
-              <button
-                key={sample.label}
-                type="button"
-                onClick={() => setPrompt(sample.text)}
-                className="btn-compact"
-              >
-                {sample.label}
-              </button>
-            ))}
+            {SAMPLE_PROMPTS.map((sample) => {
+              const selected = prompt === sample.text;
+              return (
+                <button
+                  key={sample.label}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setPrompt(sample.text)}
+                  className={`btn-compact ${
+                    selected ? 'border-accent/60 bg-accent/10 text-inkPrimary' : ''
+                  }`}
+                >
+                  {sample.label}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-xs text-inkSecondary">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={useRag}
-                onChange={(e) => setUseRag(e.target.checked)}
-                className="accent-[#5b93e6]"
-              />
-              <span>Attach RAG context</span>
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={enableTools}
-                onChange={(e) => setEnableTools(e.target.checked)}
-                className="accent-[#5b93e6]"
-              />
-              <span>Governed tools</span>
-            </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <ToggleSwitch
+              id="toggle-rag"
+              checked={useRag}
+              onChange={setUseRag}
+              label="Attach RAG context"
+            />
+            <ToggleSwitch
+              id="toggle-tools"
+              checked={enableTools}
+              onChange={setEnableTools}
+              label="Governed tools"
+            />
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <label htmlFor="workspace-prompt" className="sr-only">
+            Prompt text
+          </label>
           <textarea
+            id="workspace-prompt"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             maxLength={8000}
@@ -169,34 +194,44 @@ export function WorkspacePage() {
         </form>
 
         {error && (
-          <div className="rounded-lg border border-semNegative/30 bg-semNegative/10 px-4 py-3 text-xs text-[#f08083]">
+          <div role="alert" className="rounded-lg border border-semNegative/30 bg-semNegative/10 px-4 py-3 text-xs text-[#f08083]">
             {error}
           </div>
         )}
       </section>
 
       {result && (
-        <div className="space-y-6">
-          <div className="surface-card p-4 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
+        <div className="space-y-5">
+          {/* Receipt header bar */}
+          <div className="surface-card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <StatusBadge value={result.verdict} />
               <span className="tag-neutral font-mono">
-                {result.providerMode} · {result.isMock === false ? 'LIVE' : 'MOCK'}
+                {formatStatusLabel(result.providerMode)} · {result.isMock === false ? 'Live' : 'Mock'}
               </span>
-              <span className="font-mono text-xs text-inkSecondary">{result.requestId}</span>
-              <span className="font-mono text-xs text-inkMuted">
-                Provider {result.providerInvoked ? 'invoked' : 'skipped (0 calls)'}
+              <span className="text-xs text-inkSecondary">
+                Egress: <span className="text-inkPrimary">{formatStatusLabel(result.egressStatus)}</span>
               </span>
-              <span className="font-mono text-xs text-inkMuted">Egress {result.egressStatus}</span>
-              <span className="font-mono text-xs text-inkMuted">Response {result.responseStatus}</span>
+              <span className="text-xs text-inkSecondary">
+                Response: <span className="text-inkPrimary">{formatStatusLabel(result.responseStatus)}</span>
+              </span>
             </div>
-            <div className="font-mono text-xs text-inkMuted tabular-nums">
-              Det {result.detectorLatencyMs} ms · GW {result.gatewayLatencyMs} ms · E2E {result.endToEndLatencyMs} ms
-            </div>
+            <button
+              type="button"
+              onClick={() => void copyText('req', result.requestId)}
+              className="inline-flex items-center gap-1.5 font-mono text-xs text-inkMuted hover:text-inkPrimary"
+              title="Copy request ID"
+            >
+              <span>{result.requestId}</span>
+              {copiedKey === 'req' ? <Check className="w-3.5 h-3.5 text-semPositive" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
           </div>
 
+          {/* Signature Privacy Pipeline */}
+          <PrivacyPipeline result={result} />
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="surface-card p-6 space-y-4">
+            <section className="surface-card p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[15px] font-medium text-inkPrimary">Sanitised provider-bound payload</h2>
                 <span className="font-mono text-xs tabular-nums text-inkMuted">
@@ -219,22 +254,29 @@ export function WorkspacePage() {
               )}
             </section>
 
-            <section className="surface-card p-6 space-y-4">
+            <section className="surface-card p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[15px] font-medium text-inkPrimary">Inspected response</h2>
                 <span className="font-mono text-xs tabular-nums text-inkMuted">
-                  Tokenised {result.tokenisedCount} · Restored {result.restoredCount} · Rejected{' '}
-                  {result.rejectedTokenCount}
+                  Tokenised {result.tokenisedCount} · Restored {result.restoredCount} · Rejected {result.rejectedTokenCount}
                 </span>
               </div>
               <div className="rounded-lg bg-rail border border-white/[0.08] p-4 text-[13px] text-inkPrimary whitespace-pre-wrap break-words leading-relaxed min-h-[120px]">
                 {result.finalResponse}
               </div>
-              <div className="flex flex-wrap justify-between gap-2 font-mono text-xs text-inkMuted">
-                <span className="truncate">HMAC-SHA-256: {result.promptHmacDigest}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-inkMuted">
+                <button
+                  type="button"
+                  onClick={() => void copyText('hmac', result.promptHmacDigest)}
+                  className="inline-flex items-center gap-1.5 font-mono max-w-full hover:text-inkPrimary"
+                  title="Copy HMAC-SHA-256 digest"
+                >
+                  <span className="truncate">HMAC: {result.promptHmacDigest}</span>
+                  {copiedKey === 'hmac' ? <Check className="w-3.5 h-3.5 text-semPositive shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+                </button>
                 {result.stageTimings && (
-                  <span className="tabular-nums">
-                    pol {result.stageTimings.policyMs.toFixed(2)}ms · tok {result.stageTimings.tokenizationMs.toFixed(2)}ms · eg {result.stageTimings.egressMs.toFixed(2)}ms
+                  <span className="font-mono tabular-nums text-[11px]">
+                    Policy {formatMs(result.stageTimings.policyMs)} · Tokenize {formatMs(result.stageTimings.tokenizationMs)} · Egress {formatMs(result.stageTimings.egressMs)}
                   </span>
                 )}
               </div>
@@ -242,13 +284,13 @@ export function WorkspacePage() {
           </div>
 
           {result.ragSources && result.ragSources.length > 0 && (
-            <section className="surface-card p-5 space-y-2">
+            <section className="surface-card p-5 space-y-2.5">
               <h2 className="text-sm font-medium text-inkPrimary">Retrieved RAG sources ({result.ragSources.length})</h2>
               <div className="flex flex-wrap gap-2">
                 {result.ragSources.map((s) => (
                   <span key={`${s.documentId}-${s.chunkIndex}`} className="tag-neutral font-mono text-[11px]">
-                    {s.title}#{s.chunkIndex} ({s.score.toFixed(2)})
-                    {s.injectionSuspected ? ' · injection-flagged' : ''}
+                    {s.title} · chunk {s.chunkIndex} ({s.score.toFixed(2)})
+                    {s.injectionSuspected ? ' · injection flagged' : ''}
                   </span>
                 ))}
               </div>
@@ -256,28 +298,29 @@ export function WorkspacePage() {
           )}
 
           {result.toolDecisions && result.toolDecisions.length > 0 && (
-            <section className="surface-card p-5 space-y-2">
+            <section className="surface-card p-5 space-y-2.5">
               <h2 className="text-sm font-medium text-inkPrimary">Governed tool decisions</h2>
-              <div className="space-y-1.5 font-mono text-xs">
+              <div className="space-y-2 text-xs">
                 {result.toolDecisions.map((td, idx) => (
-                  <div key={`${td.toolName}-${idx}`} className="flex flex-wrap justify-between gap-2 bg-rail border border-white/[0.08] rounded-lg px-3 py-2">
-                    <span className="text-inkPrimary">{td.toolName}</span>
-                    <span className={td.allowed ? 'text-semPositive' : 'text-semNegative'}>
-                      {td.status} — {td.reason}
-                    </span>
+                  <div key={`${td.toolName}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 bg-rail border border-white/[0.08] rounded-lg px-3 py-2.5">
+                    <span className="font-mono text-inkPrimary">{td.toolName}</span>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge value={td.status} />
+                      <span className="text-inkMuted">{td.reason}</span>
+                    </div>
                   </div>
                 ))}
               </div>
             </section>
           )}
 
-          <section className="surface-card p-6 space-y-4">
+          <section className="surface-card p-5 sm:p-6 space-y-4">
             <h2 className="text-[15px] font-medium text-inkPrimary">
               Detection and policy decisions ({result.outboundDecisions.length})
             </h2>
             {result.outboundDecisions.length > 0 ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
+                <table className="w-full text-xs text-left min-w-[700px]">
                   <thead className="text-inkMuted border-b border-white/[0.08]">
                     <tr>
                       <th className="py-2.5 pr-4 font-medium">Category</th>
@@ -302,8 +345,8 @@ export function WorkspacePage() {
                         <td className="py-3 pr-4 font-mono text-inkSecondary break-all">
                           {d.displayOrdinal ? `${d.displayOrdinal} · ${d.placeholder}` : '—'}
                         </td>
-                        <td className="py-3 pr-4 font-mono text-inkMuted">{d.validatorStatus}</td>
-                        <td className="py-3 pr-4 font-mono text-inkSecondary">{d.normalizationEvidence}</td>
+                        <td className="py-3 pr-4 text-inkMuted">{formatStatusLabel(d.validatorStatus)}</td>
+                        <td className="py-3 pr-4 text-inkSecondary">{formatStatusLabel(d.normalizationEvidence)}</td>
                         <td className="py-3 text-inkMuted">{d.reason}</td>
                       </tr>
                     ))}

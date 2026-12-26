@@ -75,8 +75,16 @@ async function request<T>(
   });
 
   if (res.status === 403 && method !== 'GET' && retryCsrf) {
-    await fetchCsrf(true);
-    return request<T>(path, options, false);
+    try {
+      const errBody = (await res.clone().json()) as { message?: string; detail?: string };
+      const txt = `${errBody.message ?? ''} ${errBody.detail ?? ''}`.toLowerCase();
+      if (txt.includes('csrf')) {
+        await fetchCsrf(true);
+        return request<T>(path, options, false);
+      }
+    } catch {
+      // Non-JSON 403 is not a CSRF token refresh opportunity
+    }
   }
 
   if (!res.ok) {

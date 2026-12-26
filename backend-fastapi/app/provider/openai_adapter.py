@@ -63,7 +63,7 @@ class OpenAiProvider:
         return self._enabled and bool(self._api_key)
 
     def build_payload(self, request: ProviderRequest, model: str) -> dict[str, Any]:
-        messages: list[dict[str, str]] = []
+        messages: list[dict[str, Any]] = []
         if request.system_instruction:
             messages.append({"role": "system", "content": request.system_instruction})
         if request.messages:
@@ -72,6 +72,34 @@ class OpenAiProvider:
                     messages.append({"role": msg.role, "content": msg.content})
         else:
             messages.append({"role": "user", "content": request.sanitized_prompt})
+
+        for rnd in request.tool_history:
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.name,
+                                "arguments": json.dumps(tc.arguments, separators=(",", ":")),
+                            },
+                        }
+                        for tc in rnd.tool_calls
+                    ],
+                }
+            )
+            for res in rnd.results:
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": res.tool_call_id,
+                        "name": res.name,
+                        "content": res.content_json,
+                    }
+                )
 
         payload: dict[str, Any] = {
             "model": model,

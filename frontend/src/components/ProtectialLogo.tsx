@@ -5,8 +5,7 @@ interface LogoProps {
 }
 
 /**
- * Protectial corporate emblem featuring a chamfered architectural shield crest
- * and integrated geometric PT monogram.
+ * Protectial architectural shield crest with an unmistakable geometric P + T monogram.
  */
 export function ProtectialLogo({ size = 32, variant = 'lockup', subtitle }: LogoProps) {
   const emblem = (
@@ -18,34 +17,28 @@ export function ProtectialLogo({ size = 32, variant = 'lockup', subtitle }: Logo
       aria-hidden="true"
       className="shrink-0"
     >
-      {/* Faceted corporate crest */}
       <path
-        d="M9 3H31L37 9V25.2L20 37L3 25.2V9L9 3Z"
+        d="M8.5 3H31.5L37 8.5V24.5L20 37L3 24.5V8.5L8.5 3Z"
         fill="#19191b"
         stroke="rgba(237,237,237,0.88)"
-        strokeWidth="1.75"
+        strokeWidth="1.6"
         strokeLinejoin="miter"
       />
-      {/* Subtle inner architectural chamfer frame */}
       <path
-        d="M10.8 6.5H29.2L33.5 10.8V23.4L20 32.8L6.5 23.4V10.8L10.8 6.5Z"
+        d="M10.2 6.2H29.8L33.8 10.2V22.8L20 32.8L6.2 22.8V10.2L10.2 6.2Z"
         stroke="rgba(237,237,237,0.14)"
         strokeWidth="1"
       />
-      {/* Interlocking geometric P + T corporate monogram */}
-      {/* P vertical stem + upper bowl */}
+      {/* Closed geometric P */}
       <path
-        d="M11 12H19.5V15H14.2V17.4H18.4V20.2H14.2V26.2H11V12Z"
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M10.5 12H17.2C19.2 12 20.5 13.3 20.5 15.6C20.5 17.9 19.2 19.2 17.2 19.2H13.5V25.5H10.5V12ZM13.5 14.5V16.7H16.6C17.3 16.7 17.7 16.3 17.7 15.6C17.7 14.9 17.3 14.5 16.6 14.5H13.5Z"
         fill="#ededed"
       />
-      {/* Precision notch dividing P and T */}
-      {/* T roof bar + upright stem */}
-      <path
-        d="M20.9 12H29V15H26.5V26.2H23.3V15H20.9V12Z"
-        fill="#ededed"
-      />
-      {/* Restrained corporate keyline mark */}
-      <rect x="27.2" y="23.6" width="2.4" height="2.6" fill="#5b93e6" />
+      {/* Crisp geometric T */}
+      <path d="M21.8 12H29.5V14.7H27.15V25.5H24.15V14.7H21.8V12Z" fill="#ededed" />
+      <rect x="19.2" y="27.2" width="1.6" height="1.6" fill="#5b93e6" />
     </svg>
   );
 
@@ -57,7 +50,7 @@ export function ProtectialLogo({ size = 32, variant = 'lockup', subtitle }: Logo
     <div className="flex items-center gap-3 min-w-0">
       {emblem}
       <div className="min-w-0">
-        <div className="text-[16px] leading-none font-semibold tracking-[-0.015em] text-inkPrimary truncate">
+        <div className="text-[15px] leading-none font-semibold tracking-[-0.015em] text-inkPrimary truncate">
           Protectial
         </div>
         {subtitle && (

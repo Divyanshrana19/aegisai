@@ -322,10 +322,15 @@ export interface BenchmarkConfigMetrics {
   responseInterceptionRate: number;
   detectorMedianMs: number;
   detectorP95Ms: number;
+  detectorP99Ms?: number;
   gatewayMedianMs: number;
   gatewayP95Ms: number;
+  gatewayP99Ms?: number;
+  providerMedianMs?: number;
   endToEndMedianMs: number;
   endToEndP95Ms: number;
+  endToEndP99Ms?: number;
+  failureRate?: number;
 }
 
 export interface BenchmarkRunSummary {
